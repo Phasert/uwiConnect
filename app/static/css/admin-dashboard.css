@@ -184,10 +184,6 @@ a.admin-summary-card:focus-visible,
   line-height: 1.45;
 }
 
-.admin-summary-card--static {
-  cursor: default;
-}
-
 .admin-panel {
   border: 1px solid var(--brand-border);
   border-radius: 0.95rem;
@@ -527,4 +523,54 @@ a.admin-summary-card:focus-visible,
 .admin-dashboard .admin-empty-state {
   border-color: var(--brand-border);
   color: var(--brand-muted);
+}
+
+.admin-dashboard .admin-list-pagination {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 0.5rem;
+  margin-top: var(--space-3);
+}
+
+.admin-dashboard .admin-list-pagination .board-page-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35rem;
+}
+
+.admin-dashboard .admin-list-pagination .board-page,
+.admin-dashboard .admin-list-pagination .board-page-nav {
+  padding: 0.35rem 0.65rem;
+  border: 1px solid var(--brand-border);
+  border-radius: var(--brand-radius);
+  background: #fff;
+  color: var(--brand-ink);
+  font-size: 0.875rem;
+  font-weight: 600;
+  text-decoration: none;
+}
+
+.admin-dashboard .admin-list-pagination .board-page:hover,
+.admin-dashboard .admin-list-pagination .board-page-nav:hover {
+  border-color: var(--brand-accent-2);
+  color: var(--brand-bg);
+  text-decoration: none;
+}
+
+.admin-dashboard .admin-list-pagination .board-page.is-active {
+  border-color: var(--brand-accent-2);
+  background: var(--brand-accent-2);
+  color: #fff;
+}
+
+.admin-dashboard .admin-list-pagination .board-page-summary {
+  color: var(--brand-muted);
+  font-size: 0.875rem;
+}
+
+.admin-dashboard .admin-list-pagination a:focus-visible {
+  outline: 3px solid var(--brand-focus);
+  outline-offset: 2px;
 }

@@ -14,7 +14,9 @@ from . import router, templates
 def _author_names(listings):
     names = {}
     for listing in listings:
-        author_id = listing["author_id"]
+        author_id = listing.get("author_id")
+        if author_id is None:
+            continue
         if author_id not in names:
             author = get_user(author_id)
             names[author_id] = (
@@ -36,7 +38,9 @@ LISTING_SORT_OPTIONS = {"created_desc", "created_asc", "title_asc", "title_desc"
 REVISION_SORT_OPTIONS = {"requested_desc", "requested_asc", "title_asc", "title_desc"}
 CAMPAIGN_SORT_OPTIONS = {"created_desc", "created_asc", "subject_asc", "subject_desc"}
 LISTING_KIND_OPTIONS = {"", "job", "event"}
+LISTING_STATUS_OPTIONS = {"published", "pending", "rejected"}
 CAMPAIGN_STATUS_OPTIONS = {"", "draft", "scheduled", "sending", "sent"}
+ADMIN_LISTING_PAGE_SIZE = 10
 
 
 def _normalize_q(value: str | None) -> str:
@@ -65,6 +69,25 @@ def _campaign_filter_state(request: Request):
     }
 
 
+def _admin_listing_filter_state(request: Request) -> dict[str, str]:
+    query = request.query_params
+    requested_status = query.get("listing_status") or query.get("status")
+    return {
+        "q": _normalize_q(query.get("q")),
+        "kind": _normalize_choice(query.get("kind"), LISTING_KIND_OPTIONS),
+        "listing_status": _normalize_choice(
+            requested_status, LISTING_STATUS_OPTIONS, "published"
+        ),
+    }
+
+
+def _page_number(value: str | None) -> int:
+    try:
+        return max(1, int(value or 1))
+    except (TypeError, ValueError):
+        return 1
+
+
 def _filter_query(filters: dict[str, str]) -> str:
     params = [(key, value) for key, value in filters.items() if value]
     return f"?{urlencode(params)}" if params else ""
@@ -87,6 +110,38 @@ def _redirect(request, route_name, filters: dict[str, str] | None = None):
     return RedirectResponse(url=url, status_code=status.HTTP_303_SEE_OTHER)
 
 
+def _admin_listing_rows(listing_status: str) -> list[dict]:
+    if listing_status == "pending":
+        return boards.list_pending()
+    if listing_status == "rejected":
+        return boards.list_rejected()
+    return boards.browse_published()
+
+
+def _sort_listings(rows: list[dict]) -> list[dict]:
+    return sorted(
+        rows,
+        key=lambda row: (row.get("created_at") or "", row.get("id") or 0),
+        reverse=True,
+    )
+
+
+def _filter_admin_listings(rows: list[dict], filters: dict[str, str]) -> list[dict]:
+    keyword = filters["q"].casefold()
+    return [
+        row for row in rows
+        if (not filters["kind"] or row.get("kind") == filters["kind"])
+        and (not keyword or keyword in (row.get("title") or "").casefold())
+    ]
+
+
+def _admin_listing_page_url(
+    request: Request, filters: dict[str, str], page_number: int
+) -> str:
+    page_filters = {**filters, "page": str(page_number)}
+    return f"{request.url_for('admin_listings_view')}{_filter_query(page_filters)}"
+
+
 @router.get("/admin", response_class=HTMLResponse)
 async def admin_home_view(request: Request, user: AdminDep):
     pending_preview = _pending_preview()
@@ -104,6 +159,43 @@ async def admin_home_view(request: Request, user: AdminDep):
             "campaign_summary": campaign_summary,
             "pending_preview": pending_preview,
             "pending_preview_authors": _author_names(pending_preview),
+        },
+    )
+
+
+@router.get("/admin/listings", response_class=HTMLResponse)
+async def admin_listings_view(request: Request, user: AdminDep):
+    filters = _admin_listing_filter_state(request)
+    rows = _sort_listings(_admin_listing_rows(filters["listing_status"]))
+    matching_rows = _filter_admin_listings(rows, filters)
+    result_count = len(matching_rows)
+    page_count = max(
+        1,
+        (result_count + ADMIN_LISTING_PAGE_SIZE - 1) // ADMIN_LISTING_PAGE_SIZE,
+    )
+    page = min(_page_number(request.query_params.get("page")), page_count)
+    start = (page - 1) * ADMIN_LISTING_PAGE_SIZE
+    listings = matching_rows[start : start + ADMIN_LISTING_PAGE_SIZE]
+    page_urls = [
+        _admin_listing_page_url(request, filters, number)
+        for number in range(1, page_count + 1)
+    ]
+
+    return _render(
+        request,
+        user,
+        "admin/listings.html",
+        {
+            "listings": listings,
+            "authors": _author_names(listings),
+            "filters": filters,
+            "result_count": result_count,
+            "filter_query": _filter_query(filters),
+            "page": page,
+            "page_count": page_count,
+            "page_urls": page_urls,
+            "previous_url": page_urls[page - 2] if page > 1 else None,
+            "next_url": page_urls[page] if page < page_count else None,
         },
     )
 

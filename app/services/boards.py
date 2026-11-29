@@ -394,6 +394,20 @@ def list_pending(
         return [r.model_dump() for r in rows]
 
 
+def list_rejected(
+    *,
+    q: str | None = None,
+    kind: str | None = None,
+    sort: str = "created_desc",
+) -> list[dict[str, Any]]:
+    with Session(engine) as session:
+        stmt = select(Listing).where(Listing.status == "rejected")
+        stmt = _apply_listing_filters(stmt, q=q, kind=kind)
+        stmt = stmt.order_by(*_listing_order(sort))
+        rows = session.exec(stmt).all()
+        return [r.model_dump() for r in rows]
+
+
 def count_deletion_requests(admin_id: int) -> int:
     user = get_user(admin_id)
     if not user or user["role"] != "admin":

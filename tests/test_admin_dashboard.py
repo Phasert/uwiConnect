@@ -17,6 +17,7 @@ ALUMNI_PASSWORD = "alumni-dev"
 
 ADMIN_PAGES = (
     "/admin",
+    "/admin/listings",
     "/admin/moderation",
     "/admin/revisions",
     "/admin/deletions",
@@ -197,6 +198,7 @@ def _isolate_admin_context(
     revisions=None,
     campaign_rows=None,
     published=None,
+    rejected=None,
     author_display_name="Test Author",
 ):
     pending = pending or []
@@ -204,6 +206,7 @@ def _isolate_admin_context(
     revisions = revisions or []
     campaign_rows = campaign_rows or []
     published = published or []
+    rejected = rejected or []
     campaign_counts = {
         "total": len(campaign_rows),
         "draft": sum(1 for row in campaign_rows if row.get("status") == "draft"),
@@ -246,6 +249,9 @@ def _isolate_admin_context(
     )
     monkeypatch.setattr(
         "app.routers.admin_home.boards.count_published", lambda: len(published)
+    )
+    monkeypatch.setattr(
+        "app.routers.admin_home.boards.list_rejected", lambda *args, **kwargs: list(rejected)
     )
     monkeypatch.setattr(
         "app.routers.admin_home.get_user",
@@ -362,13 +368,8 @@ def test_overview_counts_match_page_specific_data(admin_client, monkeypatch):
     assert re.search(r"admin-campaign-stat-value[^>]*>\s*1\s*</span>\s*<span class=\"admin-campaign-stat-label\">Drafts", html, re.DOTALL)
     assert re.search(r"admin-campaign-stat-value[^>]*>\s*1\s*</span>\s*<span class=\"admin-campaign-stat-label\">Scheduled", html, re.DOTALL)
     assert re.search(r"admin-campaign-stat-value[^>]*>\s*1\s*</span>\s*<span class=\"admin-campaign-stat-label\">Sent", html, re.DOTALL)
-    published_card = re.search(
-        r"Published listings.*?</article>",
-        html,
-        re.DOTALL,
-    )
-    assert published_card
-    assert "<a " not in published_card.group(0).split("admin-summary-value", 1)[0]
+    assert 'href="http://testserver/admin/listings?listing_status=published"' in html
+    assert 'aria-label="Published listings: 5. View published listings."' in html
 
 
 def test_overview_pending_preview_limit_order_and_review_links(admin_client, monkeypatch):
@@ -454,7 +455,7 @@ def test_subpages_have_explicit_back_links_and_scoped_styles(admin_client):
         assert "← Back to admin dashboard" in html
         assert 'href="http://testserver/admin"' in html
         assert html.index("← Back to admin dashboard") < html.index("<h1")
-        assert 'href="http://testserver/static/css/app.css"' in html
+        assert 'href="http://testserver/static/css/app.css' in html
         assert 'href="http://testserver/static/css/admin-dashboard.css"' in html
         assert 'class="admin-dashboard"' in html
 
@@ -1485,3 +1486,178 @@ def test_listing_filters_service_level_search_kind_sort_and_ties(test_session, m
     del_result = boards_service.list_deletion_requests(admin.id, q="Gamma", kind="event", sort="created_desc")
     assert del_result["ok"] is True
     assert del_result["listings"] == []
+
+
+def test_published_card_links_to_listing_page_with_published_selected(
+    admin_client, monkeypatch
+):
+    _isolate_admin_context(
+        monkeypatch,
+        published=[_sample_listing(1, status="published", title="Live Job")],
+    )
+
+    overview = admin_client.get("/admin")
+    assert 'href="http://testserver/admin/listings?listing_status=published"' in overview.text
+    assert 'aria-label="Published listings: 1. View published listings."' in overview.text
+
+    page = admin_client.get("/admin/listings")
+    assert page.status_code == 200
+    assert "Listing management" in page.text
+    assert '<option value="published" selected' in page.text
+
+
+def test_admin_listing_page_requires_admin_session(admin_client, alumni_client):
+    anonymous = TestClient(app)
+
+    assert anonymous.get("/admin/listings").status_code == 401
+    assert alumni_client.get("/admin/listings").status_code == 403
+    assert admin_client.get("/admin/listings").status_code == 200
+
+
+def test_admin_listings_show_required_columns_and_detail_dialogs(
+    admin_client, monkeypatch
+):
+    rows = [
+        _sample_listing(
+            101,
+            kind="job",
+            title="Graduate Developer Role",
+            status="published",
+            created_at="2099-03-04T09:30:00+00:00",
+        ),
+        _sample_listing(
+            102,
+            kind="event",
+            title="Alumni Networking Night",
+            status="published",
+            created_at="2099-03-05T18:00:00+00:00",
+        ),
+    ]
+    _isolate_admin_context(monkeypatch, published=rows)
+
+    html = admin_client.get("/admin/listings").text
+
+    for heading in ("Title", "Type", "Submitted by", "Posted", "Status", "Action"):
+        assert f'<th scope="col">{heading}</th>' in html
+    for text in (
+        "Graduate Developer Role",
+        "Alumni Networking Night",
+        "Test Author",
+        "2099-03-04T09:30:00+00:00",
+        "2099-03-05T18:00:00+00:00",
+        "Job",
+        "Event",
+        "Published",
+        "View details",
+    ):
+        assert text in html
+
+    assert 'data-view-details="listing-details-1"' in html
+    assert 'id="listing-details-1"' in html
+    assert 'data-view-details="listing-details-2"' in html
+    assert 'id="listing-details-2"' in html
+    assert "document.querySelectorAll('[data-view-details]')" in html
+
+
+def test_admin_listing_search_by_title_and_kind_filter(admin_client, monkeypatch):
+    rows = [
+        _sample_listing(
+            201,
+            kind="job",
+            title="Alpha Job",
+            body="Stable description",
+            status="published",
+            created_at="2099-01-01T00:00:00+00:00",
+        ),
+        _sample_listing(
+            202,
+            kind="event",
+            title="Beta Event",
+            body="Alpha body should not match",
+            status="published",
+            created_at="2099-01-02T00:00:00+00:00",
+        ),
+        _sample_listing(
+            203,
+            kind="job",
+            title="Gamma Job",
+            body="Other description",
+            status="published",
+            created_at="2099-01-03T00:00:00+00:00",
+        ),
+    ]
+    _isolate_admin_context(monkeypatch, published=rows)
+
+    page = admin_client.get("/admin/listings?q=alpha&kind=job")
+
+    assert "Alpha Job" in page.text
+    assert "Beta Event" not in page.text
+    assert "Gamma Job" not in page.text
+    assert 'value="alpha"' in page.text
+    assert '<option value="job" selected' in page.text
+    assert "1 result matching current filters." in page.text
+    assert 'href="http://testserver/admin/listings">Reset</a>' in page.text
+
+
+def test_admin_listing_page_pagination_matches_published_count(
+    admin_client, monkeypatch
+):
+    rows = [
+        _sample_listing(
+            300 + number,
+            title=f"Listing {number}",
+            status="published",
+            created_at=f"2099-01-{number:02d}T00:00:00+00:00",
+        )
+        for number in range(1, 24)
+    ]
+    _isolate_admin_context(monkeypatch, published=rows)
+
+    total_published = boards.count_published()
+    first_page = admin_client.get("/admin/listings")
+
+    assert total_published == len(rows)
+    assert f"{total_published} results." in first_page.text
+    assert "Page 1 of 3" in first_page.text
+    assert "Listing 23" in first_page.text
+    assert "Listing 14" in first_page.text
+    assert "Listing 13" not in first_page.text
+    assert 'href="http://testserver/admin/listings?listing_status=published&amp;page=2"' in first_page.text
+
+    second_page = admin_client.get("/admin/listings?page=2")
+
+    assert "Page 2 of 3" in second_page.text
+    assert "Listing 13" in second_page.text
+    assert "Listing 4" in second_page.text
+    assert "Listing 3" not in second_page.text
+    assert 'href="http://testserver/admin/listings?listing_status=published&amp;page=1"' in second_page.text
+    assert 'href="http://testserver/admin/listings?listing_status=published&amp;page=3"' in second_page.text
+
+    filtered_page = admin_client.get("/admin/listings?q=Listing&kind=job&page=2")
+    assert "Page 2 of 3" in filtered_page.text
+    assert "q=Listing" in filtered_page.text
+    assert "kind=job" in filtered_page.text
+
+
+def test_admin_listing_escapes_user_content(admin_client, monkeypatch):
+    _isolate_admin_context(
+        monkeypatch,
+        published=[
+            _sample_listing(
+                401,
+                title="<script>alert('title')</script>",
+                body="<img src=x onerror=alert(1)>",
+                status="published",
+            )
+        ],
+        author_display_name="<img src=x onerror=alert(2)>",
+    )
+
+    html = admin_client.get("/admin/listings").text
+
+    assert "<script>alert('title')</script>" not in html
+    assert "<img src=x onerror=alert(1)>" not in html
+    assert "<img src=x onerror=alert(2)>" not in html
+    assert "&lt;script&gt;alert(&#39;title&#39;)&lt;/script&gt;" in html
+    assert "&lt;img src=x onerror=alert(1)&gt;" in html
+    assert "&lt;img src=x onerror=alert(2)&gt;" in html
