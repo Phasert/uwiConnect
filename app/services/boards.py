@@ -14,6 +14,7 @@ from app.services.accounts import require_verified_alumni
 from app.services.board_auth import get_user
 from app.services.observer import (
     LISTING_PUBLISHED,
+    LISTING_REJECTED,
     LISTING_REMOVED,
     LISTING_WARNING,
     NotificationEvent,
@@ -110,6 +111,11 @@ def _warning_message(listing: Listing, message: str) -> str:
 
 def _removal_message(listing: Listing, reason: str) -> str:
     return f'Your listing "{listing.title}" was removed from the boards. Reason: {reason}'
+
+
+def _rejection_message(listing: Listing, reason: str | None) -> str:
+    suffix = f" Reason: {reason}" if reason else " No reason was provided."
+    return f'Your listing "{listing.title}" was not approved.{suffix}'
 
 
 def _clean_listing_data(data: dict[str, Any]) -> dict[str, Any]:
@@ -740,7 +746,13 @@ def reject_listing(
         session.commit()
         session.refresh(listing)
         row = listing.model_dump()
-    return {"ok": True, "listing": row}
+
+    notified = _notify_listing_author(
+        listing,
+        LISTING_REJECTED,
+        _rejection_message(listing, listing.rejection_reason),
+    )
+    return {"ok": True, "listing": row, "notified": notified}
 
 
 def warn_listing(

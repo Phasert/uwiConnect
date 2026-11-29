@@ -11,8 +11,11 @@
   const list = document.getElementById('notificationList');
   const badge = document.getElementById('notificationBadge');
   const count = document.getElementById('notificationCount');
+  const markReadButton = document.getElementById('notificationMarkRead');
   const url = menu.dataset.notificationsUrl || '/api/notifications';
   const streamUrl = menu.dataset.streamUrl || '/api/notifications/stream';
+  const markReadUrl = menu.dataset.markReadUrl || '/api/notifications/mark-read';
+  const csrfToken = menu.dataset.csrfToken || '';
   const loginUrl = menu.dataset.loginUrl || '/login';
   const controller = new AbortController();
   const items = new Map();
@@ -23,11 +26,13 @@
   let stream = null;
   let reconnectTimer = null;
   let reconnectDelay = INITIAL_RECONNECT_DELAY_MS;
-  let loading = false;
   let loaded = false;
   let handlingError = false;
   let pageHidden = false;
   let stopped = false;
+  let readThroughId = 0;
+  let markReadPromise = null;
+  let loadPromise = null;
 
   function setStatus(text, isError) {
     status.textContent = text;
@@ -86,8 +91,31 @@
         typeof item.message === 'string' && item.message.trim()
           ? item.message
           : 'New notification',
-      created_at: typeof item.created_at === 'string' ? item.created_at : ''
+      created_at: typeof item.created_at === 'string' ? item.created_at : '',
+      is_read: item.is_read === true || item.is_read === 'true'
     };
+  }
+
+  function coerceReadState(item) {
+    const numericId = Number(item.id);
+    if (
+      readThroughId > 0 &&
+      Number.isFinite(numericId) &&
+      numericId <= readThroughId
+    ) {
+      item.is_read = true;
+    }
+    return item;
+  }
+
+  function unreadCount() {
+    let total = 0;
+    items.forEach(function (item) {
+      if (!item.is_read) {
+        total += 1;
+      }
+    });
+    return total;
   }
 
   function itemKey(item) {
@@ -117,6 +145,13 @@
     if (meta.textContent) {
       row.appendChild(meta);
     }
+    if (!item.is_read) {
+      row.classList.add('app-notification-item--unread');
+      const flag = document.createElement('span');
+      flag.className = 'badge text-bg-danger app-notification-new small';
+      flag.textContent = 'New';
+      row.appendChild(flag);
+    }
     return row;
   }
 
@@ -135,20 +170,32 @@
   }
 
   function updateIndicators(notifications) {
-    const uniqueIds = new Set();
+    const unique = new Map();
     Array.from(notifications).forEach(function (item) {
-      uniqueIds.add(itemKey(item));
+      unique.set(itemKey(item), item);
     });
-    const total = uniqueIds.size;
-    badge.textContent = total > 99 ? '99+' : String(total);
-    badge.classList.toggle('d-none', total === 0);
+    const total = unique.size;
+    let unread = 0;
+    unique.forEach(function (item) {
+      if (!item.is_read) {
+        unread += 1;
+      }
+    });
+    badge.textContent = unread > 99 ? '99+' : String(unread);
+    badge.classList.toggle('d-none', unread === 0);
+    if (markReadButton) {
+      markReadButton.classList.toggle('d-none', unread === 0);
+    }
+    bell.classList.toggle('app-notification-bell--unread', unread > 0);
     bell.setAttribute(
       'aria-label',
-      total ? 'Notifications, ' + total + ' total' : 'Notifications'
+      unread ? 'Notifications, ' + unread + ' unread' : 'Notifications'
     );
-    count.textContent = total
-      ? total + (total === 1 ? ' notification' : ' notifications')
-      : '';
+    if (unread > 0) {
+      count.textContent = unread + ' unread';
+    } else {
+      count.textContent = total ? 'All caught up' : '';
+    }
   }
 
   function render(notifications) {
@@ -185,7 +232,7 @@
     payload.notifications.forEach(function (candidate) {
       const item = normalise(candidate);
       if (item) {
-        items.set(item.id, item);
+        items.set(item.id, coerceReadState(item));
       }
     });
     loaded = true;
@@ -257,7 +304,7 @@
       if (!item || items.has(item.id)) {
         return;
       }
-      items.set(item.id, item);
+      items.set(item.id, coerceReadState(item));
       renderItems();
     });
     stream.onerror = function () {
@@ -292,33 +339,93 @@
     scheduleReconnect();
   }
 
-  async function load() {
-    if (loading) {
-      return;
+  async function markAllRead() {
+    if (stopped || unreadCount() === 0) {
+      return false;
     }
-    loading = true;
+    if (markReadPromise) {
+      return markReadPromise;
+    }
+    if (markReadButton) {
+      markReadButton.disabled = true;
+    }
+    markReadPromise = (async function () {
+      try {
+        const response = await fetch(markReadUrl, {
+          method: 'POST',
+          credentials: 'same-origin',
+          headers: {
+            Accept: 'application/json',
+            'Content-Type': 'application/json',
+            'X-CSRF-Token': csrfToken
+          },
+          body: '{}',
+          signal: controller.signal
+        });
+        if (response.status === 401) {
+          redirectToLogin();
+          return false;
+        }
+        if (!response.ok) {
+          throw new Error('Request failed');
+        }
+        items.forEach(function (item) {
+          const numericId = Number(item.id);
+          if (Number.isFinite(numericId) && numericId > readThroughId) {
+            readThroughId = numericId;
+          }
+          item.is_read = true;
+        });
+        renderItems();
+        return true;
+      } catch (error) {
+        if (error && error.name === 'AbortError') {
+          return false;
+        }
+        setStatus(
+          'Could not mark notifications as read. Please try again later.',
+          true
+        );
+        return false;
+      } finally {
+        if (markReadButton) {
+          markReadButton.disabled = false;
+        }
+        markReadPromise = null;
+      }
+    })();
+    return markReadPromise;
+  }
+
+  function load() {
+    if (loadPromise) {
+      return loadPromise;
+    }
     setStatus('Loading notifications…', false);
-    try {
-      const response = await inboxRequest();
-      if (response.status === 401 || response.status === 403) {
-        redirectToLogin();
-        return;
+    loadPromise = (async function () {
+      try {
+        const response = await inboxRequest();
+        if (response.status === 401 || response.status === 403) {
+          redirectToLogin();
+          return;
+        }
+        if (!response.ok) {
+          throw new Error('Request failed');
+        }
+        applyInbox(await response.json());
+      } catch (error) {
+        if (error && error.name === 'AbortError') {
+          return;
+        }
+        setStatus(
+          'Notifications are temporarily unavailable. Please try again later.',
+          true
+        );
+      } finally {
+        loadPromise = null;
       }
-      if (!response.ok) {
-        throw new Error('Request failed');
-      }
-      applyInbox(await response.json());
-    } catch (error) {
-      if (error && error.name === 'AbortError') {
-        return;
-      }
-      setStatus(
-        'Notifications are temporarily unavailable. Please try again later.',
-        true
-      );
-    } finally {
-      loading = false;
-    }
+    })();
+    return loadPromise;
   }
 
   window.addEventListener('pagehide', function () {
@@ -332,6 +439,12 @@
       load();
     }
   });
+
+  if (markReadButton) {
+    markReadButton.addEventListener('click', function () {
+      markAllRead();
+    });
+  }
 
   load().then(function () {
     openStream();

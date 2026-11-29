@@ -14,6 +14,7 @@ from __future__ import annotations
 from datetime import datetime, timezone
 from typing import Any, Callable
 
+from sqlalchemy import update
 from sqlmodel import Session, select
 
 from app.database import engine
@@ -55,6 +56,20 @@ def inbox(user_id: int) -> list[dict[str, Any]]:
             .order_by(Notification.id.desc())
         ).all()
         return [r.model_dump() for r in rows]
+
+
+def mark_all_read(user_id: int) -> int:
+    with Session(engine) as session:
+        result = session.execute(
+            update(Notification)
+            .where(
+                Notification.user_id == user_id,
+                Notification.is_read.is_(False),
+            )
+            .values(is_read=True)
+        )
+        session.commit()
+        return result.rowcount or 0
 
 
 def _persist_to_all_users(event: dict[str, Any]) -> None:

@@ -84,13 +84,18 @@ for (const id of [
   'notificationStatus',
   'notificationList',
   'notificationBadge',
-  'notificationCount'
+  'notificationCount',
+  'notificationMarkRead'
 ]) {
   elements[id] = new FakeElement(id);
 }
+elements.notificationMarkRead.classList.add('d-none');
+elements.notificationMarkRead.disabled = false;
 elements.notificationMenu.dataset = {
   notificationsUrl: '/api/notifications',
   streamUrl: '/api/notifications/stream',
+  markReadUrl: '/api/notifications/mark-read',
+  csrfToken: 'test-csrf-token',
   loginUrl: '/login'
 };
 
@@ -110,13 +115,14 @@ global.window = {
   clearTimeout(handle) { clearTimeout(handle); }
 };
 
-function notification(id, message, createdAt, eventType) {
+function notification(id, message, createdAt, eventType, isRead) {
   return {
     id,
     user_id: 7,
     event_type: eventType || 'listing.published',
     message,
-    created_at: createdAt || '2026-11-25T00:00:00+00:00'
+    created_at: createdAt || '2026-11-25T00:00:00+00:00',
+    is_read: isRead === true
   };
 }
 function configuredNotifications(values, prefix) {
@@ -144,13 +150,26 @@ const firstInitialId = initialNotifications.length
   ? initialNotifications[0].id
   : 1;
 
-let fetchCalls = 0;
-global.fetch = async () => {
-  fetchCalls += 1;
-  if (fetchCalls > 1 && config.failReconcile) {
+let inboxCalls = 0;
+let markReadCalls = 0;
+let markReadHeaders = null;
+global.fetch = async (requestedUrl, options) => {
+  const method = options && options.method ? options.method : 'GET';
+  if (method === 'POST') {
+    markReadCalls += 1;
+    markReadHeaders = options.headers || {};
+    if (config.failMarkRead) {
+      return { status: 500, ok: false, json: async () => ({}) };
+    }
+    return { status: 200, ok: true, json: async () => ({ ok: true, marked: 1 }) };
+  }
+  inboxCalls += 1;
+  if (inboxCalls > 1 && config.failReconcile) {
     return { status: 500, ok: false, json: async () => ({}) };
   }
-  const notifications = fetchCalls === 1 ? initialNotifications : reconciledNotifications;
+  const notifications = inboxCalls === 1
+    ? initialNotifications
+    : reconciledNotifications;
   return { status: 200, ok: true, json: async () => ({ notifications }) };
 };
 
@@ -173,6 +192,7 @@ function messages() {
     .map((row) => row.children[0].textContent);
 }
 function snapshot() {
+  const rows = elements.notificationList.children;
   return {
     visible: messages(),
     count: elements.notificationCount.textContent,
@@ -180,8 +200,15 @@ function snapshot() {
     badgeHidden: elements.notificationBadge.classList.contains('d-none'),
     label: elements.notificationBell.attributes['aria-label'],
     status: elements.notificationStatus.textContent,
+    markReadHidden: elements.notificationMarkRead.classList.contains('d-none'),
+    markReadDisabled: elements.notificationMarkRead.disabled === true,
+    unreadRows: rows.filter((row) =>
+      row.classList.contains('app-notification-item--unread')
+    ).length,
     sources: sources.length,
-    fetchCalls,
+    inboxCalls,
+    markReadCalls,
+    csrfHeader: markReadHeaders ? markReadHeaders['X-CSRF-Token'] : null,
     firstClosed: sources.length ? sources[0].closed : null,
     streamUrls: sources.map((source) => source.url),
     reconnectDelays: reconnectDelays.slice()
@@ -217,11 +244,17 @@ const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
   await wait(5);
   const afterDropdown = snapshot();
 
+  elements.notificationMarkRead.listeners['click']();
+  await wait(5);
+  const afterMarkRead = snapshot();
+
   sources[0].onerror();
   await wait(30);
   const afterError = snapshot();
 
-  console.log(JSON.stringify({ initial, afterLive, afterDuplicates, afterDropdown, afterError }));
+  console.log(JSON.stringify({
+    initial, afterLive, afterDuplicates, afterDropdown, afterMarkRead, afterError
+  }));
 })().catch((error) => {
   console.error(error);
   process.exit(1);
@@ -247,30 +280,51 @@ def test_script_delivers_reconnects_and_deduplicates_by_id() -> None:
     report = _run_scenario()
 
     assert report["initial"]["visible"] == ["Inbox older", "Inbox oldest"]
-    assert report["initial"]["count"] == "2 notifications"
+    assert report["initial"]["count"] == "2 unread"
     assert report["initial"]["badge"] == "2"
     assert report["initial"]["badgeHidden"] is False
-    assert report["initial"]["label"] == "Notifications, 2 total"
+    assert report["initial"]["label"] == "Notifications, 2 unread"
+    assert report["initial"]["unreadRows"] == 2
     assert report["initial"]["sources"] == 1
     assert report["initial"]["streamUrls"] == ["/api/notifications/stream"]
 
     assert report["afterLive"]["visible"][0] == "Live newer"
     assert len(report["afterLive"]["visible"]) == 3
-    assert report["afterLive"]["count"] == "3 notifications"
+    assert report["afterLive"]["count"] == "3 unread"
     assert report["afterLive"]["badge"] == "3"
     assert report["afterLive"]["badgeHidden"] is False
-    assert report["afterLive"]["label"] == "Notifications, 3 total"
+    assert report["afterLive"]["label"] == "Notifications, 3 unread"
+    assert report["afterLive"]["unreadRows"] == 3
 
     assert report["afterDuplicates"]["visible"] == report["afterLive"]["visible"]
-    assert report["afterDuplicates"]["count"] == "3 notifications"
+    assert report["afterDuplicates"]["count"] == "3 unread"
     assert report["afterDuplicates"]["badge"] == "3"
-    assert report["afterDuplicates"]["label"] == "Notifications, 3 total"
+    assert report["afterDuplicates"]["label"] == "Notifications, 3 unread"
 
     assert report["afterDropdown"]["badge"] == "3"
-    assert report["afterDropdown"]["fetchCalls"] == 1
+    assert report["afterDropdown"]["badgeHidden"] is False
+    assert report["afterDropdown"]["label"] == "Notifications, 3 unread"
+    assert report["afterDropdown"]["count"] == "3 unread"
+    assert report["afterDropdown"]["unreadRows"] == 3
+    assert report["afterDropdown"]["markReadHidden"] is False
+    assert report["afterDropdown"]["markReadDisabled"] is False
+    assert report["afterDropdown"]["inboxCalls"] == 1
+    assert report["afterDropdown"]["markReadCalls"] == 0
     assert report["afterDropdown"]["visible"] == report["afterLive"]["visible"]
 
-    assert report["afterError"]["fetchCalls"] == 2
+    assert report["afterMarkRead"]["badge"] == "0"
+    assert report["afterMarkRead"]["badgeHidden"] is True
+    assert report["afterMarkRead"]["label"] == "Notifications"
+    assert report["afterMarkRead"]["count"] == "All caught up"
+    assert report["afterMarkRead"]["unreadRows"] == 0
+    assert report["afterMarkRead"]["markReadHidden"] is True
+    assert report["afterMarkRead"]["markReadDisabled"] is False
+    assert report["afterMarkRead"]["inboxCalls"] == 1
+    assert report["afterMarkRead"]["markReadCalls"] == 1
+    assert report["afterMarkRead"]["csrfHeader"] == "test-csrf-token"
+    assert report["afterMarkRead"]["visible"] == report["afterLive"]["visible"]
+
+    assert report["afterError"]["inboxCalls"] == 2
     assert report["afterError"]["firstClosed"] is True
     assert report["afterError"]["sources"] == 2
     assert report["afterError"]["streamUrls"] == [
@@ -279,9 +333,10 @@ def test_script_delivers_reconnects_and_deduplicates_by_id() -> None:
     ]
     assert 1000 in report["afterError"]["reconnectDelays"]
     assert report["afterError"]["visible"] == report["afterLive"]["visible"]
-    assert report["afterError"]["badge"] == "3"
-    assert report["afterError"]["badgeHidden"] is False
-    assert report["afterError"]["label"] == "Notifications, 3 total"
+    assert report["afterError"]["badge"] == "0"
+    assert report["afterError"]["badgeHidden"] is True
+    assert report["afterError"]["label"] == "Notifications"
+    assert report["afterError"]["count"] == "All caught up"
 
 
 def test_zero_notifications_hide_the_badge() -> None:
@@ -292,6 +347,7 @@ def test_zero_notifications_hide_the_badge() -> None:
     assert initial["badge"] == "0"
     assert initial["badgeHidden"] is True
     assert initial["label"] == "Notifications"
+    assert initial["markReadHidden"] is True
     assert initial["status"] == "You have no notifications yet."
 
 
@@ -303,44 +359,95 @@ def test_zero_notifications_hide_the_badge() -> None:
         (120, "99+"),
     ],
 )
-def test_badge_shows_full_count_until_99_then_caps(total: int, badge: str) -> None:
+def test_badge_shows_unread_count_until_99_then_caps(total: int, badge: str) -> None:
     initial = _run_scenario({"initial": list(range(1, total + 1))})["initial"]
 
     assert len(initial["visible"]) == total
     assert initial["badge"] == badge
     assert initial["badgeHidden"] is False
-    assert initial["label"] == f"Notifications, {total} total"
-    suffix = "" if total == 1 else "s"
-    assert initial["count"] == f"{total} notification{suffix}"
+    assert initial["label"] == f"Notifications, {total} unread"
+    assert initial["count"] == f"{total} unread"
 
 
-def test_opening_dropdown_does_not_reset_the_counter() -> None:
+def test_read_notifications_do_not_raise_the_indicator() -> None:
+    initial = _run_scenario(
+        {
+            "initial": [
+                {
+                    "id": 1,
+                    "user_id": 7,
+                    "event_type": "listing.published",
+                    "message": "Already read",
+                    "created_at": "2026-11-25T00:00:00+00:00",
+                    "is_read": True,
+                },
+                {
+                    "id": 2,
+                    "user_id": 7,
+                    "event_type": "listing.published",
+                    "message": "Still new",
+                    "created_at": "2026-11-25T00:00:00+00:00",
+                    "is_read": False,
+                },
+            ]
+        }
+    )["initial"]
+
+    assert initial["visible"] == ["Still new", "Already read"]
+    assert initial["badge"] == "1"
+    assert initial["label"] == "Notifications, 1 unread"
+    assert initial["unreadRows"] == 1
+
+
+def test_opening_dropdown_keeps_unread_until_mark_read_button_is_clicked() -> None:
     report = _run_scenario()
 
     after_live = report["afterLive"]
     after_dropdown = report["afterDropdown"]
+    after_mark_read = report["afterMarkRead"]
 
     assert after_live["badge"] == "3"
     assert after_dropdown["badge"] == "3"
-    assert after_dropdown["badgeHidden"] is False
-    assert after_dropdown["label"] == "Notifications, 3 total"
-    assert after_dropdown["count"] == "3 notifications"
+    assert after_dropdown["markReadHidden"] is False
+    assert after_dropdown["markReadCalls"] == 0
     assert after_dropdown["visible"] == after_live["visible"]
-    assert after_dropdown["fetchCalls"] == after_live["fetchCalls"] == 1
+    assert after_dropdown["inboxCalls"] == after_live["inboxCalls"] == 1
+
+    assert after_mark_read["badge"] == "0"
+    assert after_mark_read["badgeHidden"] is True
+    assert after_mark_read["label"] == "Notifications"
+    assert after_mark_read["count"] == "All caught up"
+    assert after_mark_read["markReadHidden"] is True
+    assert after_mark_read["markReadCalls"] == 1
+    assert after_mark_read["visible"] == after_live["visible"]
+    assert after_mark_read["inboxCalls"] == after_live["inboxCalls"] == 1
 
 
-def test_reconciliation_updates_the_badge_count() -> None:
+def test_failed_mark_read_keeps_the_unread_indicator() -> None:
+    report = _run_scenario({"failMarkRead": True})
+    after_mark_read = report["afterMarkRead"]
+
+    assert after_mark_read["markReadCalls"] == 1
+    assert after_mark_read["markReadHidden"] is False
+    assert after_mark_read["markReadDisabled"] is False
+    assert after_mark_read["badge"] == "3"
+    assert after_mark_read["badgeHidden"] is False
+    assert after_mark_read["unreadRows"] == 3
+    assert "Could not mark notifications as read" in after_mark_read["status"]
+
+
+def test_reconciliation_only_counts_notifications_newer_than_mark_read() -> None:
     report = _run_scenario({"reconcile": [4, 3, 2, 1]})
     after_error = report["afterError"]
 
     assert report["initial"]["badge"] == "2"
     assert report["afterLive"]["badge"] == "3"
     assert report["afterDuplicates"]["badge"] == "3"
-    assert after_error["fetchCalls"] == 2
-    assert after_error["badge"] == "4"
+    assert after_error["inboxCalls"] == 2
+    assert after_error["badge"] == "1"
     assert after_error["badgeHidden"] is False
-    assert after_error["label"] == "Notifications, 4 total"
-    assert after_error["count"] == "4 notifications"
+    assert after_error["label"] == "Notifications, 1 unread"
+    assert after_error["count"] == "1 unread"
     assert after_error["visible"] == [
         "Reconciled 4",
         "Reconciled 3",
@@ -349,15 +456,15 @@ def test_reconciliation_updates_the_badge_count() -> None:
     ]
 
 
-def test_failed_reconciliation_retains_notifications_and_count() -> None:
+def test_failed_reconciliation_retains_the_marked_read_state() -> None:
     report = _run_scenario({"failReconcile": True})
     after_error = report["afterError"]
 
-    assert after_error["fetchCalls"] == 2
+    assert after_error["inboxCalls"] == 2
     assert after_error["firstClosed"] is True
     assert after_error["visible"] == report["afterLive"]["visible"]
-    assert after_error["badge"] == "3"
-    assert after_error["badgeHidden"] is False
-    assert after_error["label"] == "Notifications, 3 total"
-    assert after_error["count"] == "3 notifications"
+    assert after_error["badge"] == "0"
+    assert after_error["badgeHidden"] is True
+    assert after_error["label"] == "Notifications"
+    assert after_error["count"] == "All caught up"
     assert "temporarily unavailable" in after_error["status"]

@@ -28,7 +28,7 @@ STREAM_URL = "/api/notifications/stream"
 OWNER_EMAIL = "alumni.verified@my.uwi.edu"
 OTHER_EMAIL = "alumni.pending@gmail.com"
 PASSWORD = "alumni-dev"
-INBOX_FIELDS = {"id", "user_id", "event_type", "message", "created_at"}
+INBOX_FIELDS = {"id", "user_id", "event_type", "message", "created_at", "is_read"}
 
 
 def setup_module() -> None:

@@ -926,12 +926,21 @@ a {
   fill: currentColor;
 }
 
+.app-notification-bell--unread svg {
+  color: var(--brand-danger);
+}
+
 .app-notification-badge {
   position: absolute;
   top: -0.35rem;
   right: -0.55rem;
   font-size: 0.65rem;
   line-height: 1;
+}
+
+.app-notification-mark-read {
+  font-size: 0.75rem;
+  color: var(--brand-accent-2);
 }
 
 .app-notification-panel {
@@ -952,6 +961,16 @@ a {
 
 .app-notification-meta {
   margin-top: 0.2rem;
+}
+
+.app-notification-item--unread {
+  border-left: 3px solid var(--brand-danger);
+  padding-left: calc(1rem - 3px);
+}
+
+.app-notification-new {
+  display: inline-block;
+  margin-top: 0.35rem;
 }
 
 /* —— Shared component defaults ——— */

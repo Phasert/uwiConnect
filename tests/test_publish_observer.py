@@ -10,6 +10,7 @@ from app.seed import seed
 from app.services.observer import (
     CAMPAIGN_SENT,
     LISTING_PUBLISHED,
+    LISTING_REJECTED,
     notification_publisher,
 )
 from app.services.website_notifications import (
@@ -199,7 +200,7 @@ def test_submitting_listing_does_not_emit_event(events):
     assert events == []
 
 
-def test_rejecting_listing_does_not_emit_event(events):
+def test_rejecting_listing_emits_author_only_event(events):
     alum = _login("alumni.verified@my.uwi.edu", "alumni-dev")
     admin = _login("admin@uwi.edu", "admin-dev")
     listing_id = _submit(
@@ -209,7 +210,45 @@ def test_rejecting_listing_does_not_emit_event(events):
     r = _reject(admin["id"], listing_id)
 
     assert r.status_code == 200
-    assert events == []
+    assert len(events) == 1
+    event = events[0]
+    assert event.event_type == LISTING_REJECTED
+    assert event.listing_id == listing_id
+    assert event.message == (
+        'Your listing "Rejected Job" was not approved. No reason was provided.'
+    )
+    assert [recipient.user_id for recipient in event.recipients] == [alum["id"]]
+
+
+def test_resubmitted_listing_gets_a_new_notification_on_next_rejection(events):
+    alum = _login("alumni.verified@my.uwi.edu", "alumni-dev")
+    admin = _login("admin@uwi.edu", "admin-dev")
+    title = "Resubmitted Job"
+    listing_id = _submit(
+        alum["id"], {"kind": "job", "title": title, "body": "Body"}
+    )["listing"]["id"]
+
+    assert _reject(admin["id"], listing_id).status_code == 200
+    assert len(events) == 1
+    first_event_id = events[0].event_id
+
+    edited = client.put(
+        f"/api/boards/listings/{listing_id}",
+        json=complete_listing_payload(
+            {"kind": "job", "title": title, "body": "Revised body"}
+        ),
+        headers=auth_headers(client, alum["id"]),
+    )
+    assert edited.status_code == 200
+    assert edited.json()["listing"]["status"] == "pending"
+
+    assert _reject(admin["id"], listing_id).status_code == 200
+    assert len(events) == 2
+    assert events[1].event_id != first_event_id
+    assert events[1].event_type == LISTING_REJECTED
+
+    rows = [row for row in _inbox(alum["id"]) if title in row["message"]]
+    assert len(rows) == 2
 
 
 def test_repeated_and_invalid_publish_attempts_emit_no_extra_events(events):
@@ -231,7 +270,11 @@ def test_repeated_and_invalid_publish_attempts_emit_no_extra_events(events):
     assert _reject(admin["id"], rejected_id).status_code == 200
     assert _publish(admin["id"], rejected_id).status_code == 400
 
-    assert len(events) == 1
+    assert len(events) == 2
+    assert [event.event_type for event in events] == [
+        LISTING_PUBLISHED,
+        LISTING_REJECTED,
+    ]
 
 
 def test_publishing_via_api_notifies_verified_alumni_only():
@@ -256,6 +299,7 @@ def test_publishing_via_api_notifies_verified_alumni_only():
             "event_type",
             "message",
             "created_at",
+            "is_read",
         }
         assert not any(title in message for message in _unverified_messages())
         assert not any(title in row["message"] for row in _inbox(admin["id"]))
@@ -276,7 +320,7 @@ def test_repeated_publish_does_not_duplicate_notifications():
     assert len([row for row in _inbox(alum["id"]) if title in row["message"]]) == 1
 
 
-def test_pending_and_rejected_listings_create_no_notifications():
+def test_pending_is_silent_but_rejection_notifies_only_the_author():
     alum = _login("alumni.verified@my.uwi.edu", "alumni-dev")
     admin = _login("admin@uwi.edu", "admin-dev")
 
@@ -291,7 +335,16 @@ def test_pending_and_rejected_listings_create_no_notifications():
 
     inbox = _inbox(alum["id"])
     assert not any(pending_title in row["message"] for row in inbox)
-    assert not any(rejected_title in row["message"] for row in inbox)
+    rejection_rows = [row for row in inbox if rejected_title in row["message"]]
+    assert len(rejection_rows) == 1
+    assert rejection_rows[0]["event_type"] == LISTING_REJECTED
+    assert rejection_rows[0]["is_read"] is False
+    assert rejection_rows[0]["message"] == (
+        'Your listing "Silent Rejected Job" was not approved. '
+        "No reason was provided."
+    )
+    assert not any(rejected_title in message for message in _unverified_messages())
+    assert not any(rejected_title in row["message"] for row in _inbox(admin["id"]))
 
 
 def test_sending_campaign_via_api_notifies_verified_alumni_only():
