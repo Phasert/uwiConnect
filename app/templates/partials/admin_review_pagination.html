@@ -1,0 +1,5 @@
+<nav class="d-flex justify-content-center align-items-center gap-3 mt-3" aria-label="Review pages">
+  {% if page > 1 %}<a class="btn btn-sm btn-outline-primary" href="{{ previous_query|e }}">Previous</a>{% endif %}
+  <span>Page {{ page }} of {{ page_count }}</span>
+  {% if page < page_count %}<a class="btn btn-sm btn-outline-primary" href="{{ next_query|e }}">Next</a>{% endif %}
+</nav>

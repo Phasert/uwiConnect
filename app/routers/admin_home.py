@@ -1,7 +1,8 @@
+from datetime import datetime, timezone
 from urllib.parse import urlencode
 
 from fastapi import Form, Request, status
-from fastapi.responses import HTMLResponse, RedirectResponse
+from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
 
 from app.dependencies.auth import AdminDep
 from app.services import boards, campaigns
@@ -43,16 +44,50 @@ def _normalize_q(value: str | None) -> str:
     return (value or "").strip()
 
 
+def _moderation_date(value: str | None) -> str:
+    if not value:
+        return ""
+    try:
+        submitted = datetime.fromisoformat(value)
+    except ValueError:
+        return value
+    if submitted.tzinfo is None:
+        submitted = submitted.replace(tzinfo=timezone.utc)
+    local = submitted.astimezone(boards.TRINIDAD_TIMEZONE)
+    period = "a.m." if local.hour < 12 else "p.m."
+    return f"{local.day} {local:%b %Y}, {local.hour % 12 or 12}:{local:%M} {period}"
+
+
 def _normalize_choice(value: str | None, allowed: set[str], default: str = "") -> str:
     return value if value in allowed else default
 
 
 def _listing_filter_state(request: Request, sort_options: set[str], default_sort: str):
     query = request.query_params
-    return {
+    filters = {
         "q": _normalize_q(query.get("q")),
         "kind": _normalize_choice(query.get("kind"), LISTING_KIND_OPTIONS),
         "sort": _normalize_choice(query.get("sort"), sort_options, default_sort),
+    }
+    page = query.get("page", "")
+    if page.isascii() and page.isdecimal() and len(page) <= 9 and int(page) > 1:
+        filters["page"] = str(int(page))
+    return filters
+
+
+def _review_page(rows, filters):
+    page_count = max(1, (len(rows) + 7) // 8)
+    page = min(int(filters.get("page", "1")), page_count)
+    start = (page - 1) * 8
+    query = {key: value for key, value in filters.items() if key != "page"}
+    return rows[start : start + 8], {
+        "review_page": True,
+        "page": page,
+        "page_count": page_count,
+        "result_count": len(rows),
+        "filter_query": _filter_query({**query, "page": str(page)} if page > 1 else query),
+        "previous_query": _filter_query({**query, "page": str(page - 1)}),
+        "next_query": _filter_query({**query, "page": str(page + 1)}),
     }
 
 
@@ -87,6 +122,19 @@ def _redirect(request, route_name, filters: dict[str, str] | None = None):
     return RedirectResponse(url=url, status_code=status.HTTP_303_SEE_OTHER)
 
 
+def _review_result(request, route_name, filters, result, success, fallback):
+    ok = result.get("ok")
+    message = success if ok else result.get("error", fallback)
+    redirect = _redirect(request, route_name, filters)
+    if request.headers.get("accept") == "application/json":
+        if not ok:
+            return JSONResponse({"detail": message}, status_code=400)
+        flash(request, message, "success")
+        return JSONResponse({"redirect": redirect.headers["location"] + "#reviewHeading"})
+    flash(request, message, "success" if ok else "danger")
+    return redirect
+
+
 @router.get("/admin", response_class=HTMLResponse)
 async def admin_home_view(request: Request, user: AdminDep):
     pending_preview = _pending_preview()
@@ -111,7 +159,11 @@ async def admin_home_view(request: Request, user: AdminDep):
 @router.get("/admin/moderation", response_class=HTMLResponse)
 async def admin_moderation_view(request: Request, user: AdminDep):
     filters = _listing_filter_state(request, LISTING_SORT_OPTIONS, "created_desc")
-    pending = boards.list_pending(**filters)
+    pending, paging = _review_page(
+        boards.list_pending(q=filters["q"], kind=filters["kind"], sort=filters["sort"]), filters
+    )
+    if int(filters.get("page", "1")) > paging["page"]:
+        return RedirectResponse(str(request.url_for("admin_moderation_view")) + paging["filter_query"] + "#reviewHeading")
 
     return _render(
         request,
@@ -119,10 +171,10 @@ async def admin_moderation_view(request: Request, user: AdminDep):
         "admin/moderation.html",
         {
             "pending_listings": pending,
+            "submitted_dates": {row["id"]: _moderation_date(row.get("created_at")) for row in pending},
             "authors": _author_names(pending),
             "filters": filters,
-            "result_count": len(pending),
-            "filter_query": _filter_query(filters),
+            **paging,
         },
     )
 
@@ -130,8 +182,10 @@ async def admin_moderation_view(request: Request, user: AdminDep):
 @router.get("/admin/revisions", response_class=HTMLResponse)
 async def admin_revisions_view(request: Request, user: AdminDep):
     filters = _listing_filter_state(request, REVISION_SORT_OPTIONS, "requested_desc")
-    result = boards.list_revision_requests(user.id, **filters)
-    revision_requests = result["revision_requests"] if result.get("ok") else []
+    result = boards.list_revision_requests(user.id, q=filters["q"], kind=filters["kind"], sort=filters["sort"])
+    revision_requests, paging = _review_page(result.get("revision_requests", []), filters)
+    if int(filters.get("page", "1")) > paging["page"]:
+        return RedirectResponse(str(request.url_for("admin_revisions_view")) + paging["filter_query"] + "#reviewHeading")
 
     return _render(
         request,
@@ -141,8 +195,7 @@ async def admin_revisions_view(request: Request, user: AdminDep):
             "revision_requests": revision_requests,
             "authors": _author_names([item["original"] for item in revision_requests]),
             "filters": filters,
-            "result_count": len(revision_requests),
-            "filter_query": _filter_query(filters),
+            **paging,
         },
     )
 
@@ -150,8 +203,10 @@ async def admin_revisions_view(request: Request, user: AdminDep):
 @router.get("/admin/deletions", response_class=HTMLResponse)
 async def admin_deletions_view(request: Request, user: AdminDep):
     filters = _listing_filter_state(request, LISTING_SORT_OPTIONS, "created_desc")
-    result = boards.list_deletion_requests(user.id, **filters)
-    deletion_requests = result["listings"] if result.get("ok") else []
+    result = boards.list_deletion_requests(user.id, q=filters["q"], kind=filters["kind"], sort=filters["sort"])
+    deletion_requests, paging = _review_page(result.get("listings", []), filters)
+    if int(filters.get("page", "1")) > paging["page"]:
+        return RedirectResponse(str(request.url_for("admin_deletions_view")) + paging["filter_query"] + "#reviewHeading")
 
     return _render(
         request,
@@ -161,8 +216,7 @@ async def admin_deletions_view(request: Request, user: AdminDep):
             "deletion_requests": deletion_requests,
             "authors": _author_names(deletion_requests),
             "filters": filters,
-            "result_count": len(deletion_requests),
-            "filter_query": _filter_query(filters),
+            **paging,
         },
     )
 
@@ -189,15 +243,10 @@ async def admin_campaigns_view(request: Request, user: AdminDep):
 async def admin_publish_listing(request: Request, listing_id: int, user: AdminDep):
     filters = _listing_filter_state(request, LISTING_SORT_OPTIONS, "created_desc")
     result = boards.publish_listing(user.id, listing_id)
-    if result.get("ok"):
-        flash(request, f"Listing #{listing_id} approved and published.", "success")
-    else:
-        flash(
-            request,
-            result.get("error", "The listing could not be approved."),
-            "danger",
-        )
-    return _redirect(request, "admin_moderation_view", filters)
+    return _review_result(
+        request, "admin_moderation_view", filters, result,
+        f"Listing #{listing_id} approved and published.", "The listing could not be approved.",
+    )
 
 
 @router.post("/admin/listings/{listing_id}/reject")
@@ -211,75 +260,50 @@ async def admin_reject_listing(
     result = boards.reject_listing(
         user.id, listing_id, rejection_reason=rejection_reason
     )
-    if result.get("ok"):
-        flash(request, f"Listing #{listing_id} rejected.", "success")
-    else:
-        flash(
-            request,
-            result.get("error", "The listing could not be rejected."),
-            "danger",
-        )
-    return _redirect(request, "admin_moderation_view", filters)
+    return _review_result(
+        request, "admin_moderation_view", filters, result,
+        f"Listing #{listing_id} rejected.", "The listing could not be rejected.",
+    )
 
 
 @router.post("/admin/listings/{listing_id}/deletion-request/approve")
 async def admin_approve_deletion(request: Request, listing_id: int, user: AdminDep):
     filters = _listing_filter_state(request, LISTING_SORT_OPTIONS, "created_desc")
     result = boards.approve_deletion(user.id, listing_id)
-    if result.get("ok"):
-        flash(request, f"Listing #{listing_id} permanently deleted.", "success")
-    else:
-        flash(
-            request,
-            result.get("error", "The deletion could not be approved."),
-            "danger",
-        )
-    return _redirect(request, "admin_deletions_view", filters)
+    return _review_result(
+        request, "admin_deletions_view", filters, result,
+        f"Listing #{listing_id} permanently deleted.", "The deletion could not be approved.",
+    )
 
 
 @router.post("/admin/listings/{listing_id}/deletion-request/deny")
 async def admin_deny_deletion(request: Request, listing_id: int, user: AdminDep):
     filters = _listing_filter_state(request, LISTING_SORT_OPTIONS, "created_desc")
     result = boards.deny_deletion(user.id, listing_id)
-    if result.get("ok"):
-        flash(request, f"Deletion request for listing #{listing_id} denied.", "success")
-    else:
-        flash(
-            request,
-            result.get("error", "The request could not be denied."),
-            "danger",
-        )
-    return _redirect(request, "admin_deletions_view", filters)
+    return _review_result(
+        request, "admin_deletions_view", filters, result,
+        f"Deletion request for listing #{listing_id} denied.", "The request could not be denied.",
+    )
 
 
 @router.post("/admin/listings/{listing_id}/revision-request/approve")
 async def admin_approve_revision(request: Request, listing_id: int, user: AdminDep):
     filters = _listing_filter_state(request, REVISION_SORT_OPTIONS, "requested_desc")
     result = boards.approve_revision(user.id, listing_id)
-    if result.get("ok"):
-        flash(request, f"Listing #{listing_id} revision approved.", "success")
-    else:
-        flash(
-            request,
-            result.get("error", "The revision could not be approved."),
-            "danger",
-        )
-    return _redirect(request, "admin_revisions_view", filters)
+    return _review_result(
+        request, "admin_revisions_view", filters, result,
+        f"Listing #{listing_id} revision approved.", "The revision could not be approved.",
+    )
 
 
 @router.post("/admin/listings/{listing_id}/revision-request/deny")
 async def admin_deny_revision(request: Request, listing_id: int, user: AdminDep):
     filters = _listing_filter_state(request, REVISION_SORT_OPTIONS, "requested_desc")
     result = boards.deny_revision(user.id, listing_id)
-    if result.get("ok"):
-        flash(request, f"Revision request for listing #{listing_id} denied.", "success")
-    else:
-        flash(
-            request,
-            result.get("error", "The revision request could not be denied."),
-            "danger",
-        )
-    return _redirect(request, "admin_revisions_view", filters)
+    return _review_result(
+        request, "admin_revisions_view", filters, result,
+        f"Revision request for listing #{listing_id} denied.", "The revision request could not be denied.",
+    )
 
 
 @router.post("/admin/campaigns")

@@ -1,5 +1,5 @@
 {% extends "authenticated-base.html" %}
-{% from "partials/admin_macros.html" import admin_page_header, listing_kind_label, admin_action_script with context %}
+{% from "partials/admin_macros.html" import admin_page_header, listing_kind_label with context %}
 {% block title %}Deletion requests · Admin · UWI Connect{% endblock %}
 
 {% block external_css %}
@@ -11,7 +11,7 @@
 <div class="admin-dashboard">
 {{ admin_page_header("Deletion requests", "Review requests to permanently remove listings.") }}
 
-<section class="card admin-management-card" id="deletions" aria-labelledby="deletionHeading">
+<section class="card admin-management-card" id="deletions" aria-labelledby="deletionHeading" data-review-section>
   <div class="card-body">
     <h2 id="deletionHeading" class="h5">Deletion requests</h2>
     <p class="text-body-secondary small">Approving a request permanently deletes the listing. This cannot be undone.</p>
@@ -54,9 +54,6 @@
           <div>
             <h3 class="h6 mb-1 text-break" id="deletionTitle{{ listing.id }}">Listing #{{ listing.id }} · {{ listing.title | e }}</h3>
             <p class="small text-body-secondary mb-0">Requested by <span class="text-break">{{ authors.get(listing.author_id, 'Unknown author') | e }}</span></p>
-            {% if listing.deletion_reason %}
-            <p class="small mb-2 text-break"><strong>Reason:</strong> {{ listing.deletion_reason | e }}</p>
-            {% endif %}
           </div>
           <div class="d-flex flex-wrap gap-2">
             <span class="badge text-bg-secondary">{{ listing_kind_label(listing.kind) }}</span>
@@ -68,6 +65,15 @@
           </div>
         </div>
 
+        <button type="button" class="btn btn-sm btn-outline-primary" data-review-dialog="review{{ listing.id }}" aria-haspopup="dialog">Review details<span class="visually-hidden"> for {{ listing.title|e }}</span></button>
+        <dialog id="review{{ listing.id }}" class="submission-details border-0 rounded-3 shadow p-4" aria-labelledby="reviewTitle{{ listing.id }}">
+        <h3 class="h5 text-break" id="reviewTitle{{ listing.id }}">{{ listing.title|e }}</h3>
+        <p class="submission-description-text">{{ listing.body|e }}</p>
+        <dl class="row g-2 small">
+          {% for field, label in [('location', 'Location'), ('company_name', 'Organisation'), ('category', 'Category'), ('faculty', 'Faculty'), ('department', 'Department'), ('application_deadline', 'Application deadline'), ('application_instructions', 'How to apply'), ('event_date', 'Event date'), ('event_time', 'Event time'), ('registration_information', 'Registration'), ('deletion_reason', 'Reason')] %}
+          {% if listing[field] %}<dt class="col-sm-4">{{ label }}</dt><dd class="col-sm-8 text-break">{{ listing[field]|e }}</dd>{% endif %}
+          {% endfor %}
+        </dl>
         <div class="alert alert-warning py-2 px-3 small mb-3" role="note">
           <strong>Approving deletion permanently removes listing #{{ listing.id }} and its details. This cannot be undone.</strong>
         </div>
@@ -85,9 +91,12 @@
             <button type="submit" class="btn btn-sm btn-outline-secondary">Deny request for #{{ listing.id }}</button>
           </form>
         </div>
+        <button type="button" class="btn btn-outline-secondary mt-3" data-review-cancel autofocus>Cancel</button>
+        </dialog>
       </article>
       {% endfor %}
     </div>
+    {% include "partials/admin_review_pagination.html" %}
     {% else %}
     <div class="alert alert-info admin-empty-state py-2 px-3 mb-0" role="status">
       {% if filters.q or filters.kind %}
@@ -103,5 +112,5 @@
 {% endblock %}
 
 {% block subpage_scripts %}
-{{ admin_action_script() }}
+<script src="{{ url_for('static', path='js/admin-review.js') }}" defer></script>
 {% endblock %}

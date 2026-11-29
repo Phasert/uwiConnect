@@ -186,7 +186,7 @@ def _sample_campaign(campaign_id, **overrides):
 
 
 def _submission_details(html):
-    return re.findall(r"<details\b([^>]*)>(.*?)</details>", html, re.DOTALL)
+    return re.findall(r'<dialog\b([^>]*id="submissionDetails\d+"[^>]*)>(.*?)</dialog>', html, re.DOTALL)
 
 
 def _isolate_admin_context(
@@ -411,8 +411,60 @@ def test_overview_review_target_is_discoverable_on_moderation(admin_client, monk
 
     assert 'id="submission4242"' in html
     assert 'id="submissionDetails4242"' in html
-    assert "window.location.hash" in html
-    assert "details.open = true" in html
+    assert 'data-review-dialog="submissionDetails4242"' in html
+    assert "js/admin-review.js" in html
+
+
+@pytest.mark.parametrize(
+    ("subpage", "queue", "action", "service"),
+    [
+        ("moderation", "pending", "reject", "reject_listing"),
+        ("revisions", "revisions", "revision-request/deny", "deny_revision"),
+        ("deletions", "deletions", "deletion-request/deny", "deny_deletion"),
+    ],
+)
+def test_review_pagination_and_last_page_removal(
+    admin_client, monkeypatch, subpage, queue, action, service
+):
+    rows = [
+        _sample_revision(i) if queue == "revisions" else _sample_listing(i)
+        for i in range(9101, 9110)
+    ]
+    _isolate_admin_context(monkeypatch, **{queue: rows})
+    path = f"/admin/{subpage}"
+    first = admin_client.get(path, params={"q": "sample", "kind": "job"})
+    assert first.text.count("data-review-dialog=") == 8
+    assert "Page 1 of 2" in first.text
+    assert "page=2\">Next" in first.text
+
+    second = admin_client.get(path, params={"q": "sample", "kind": "job", "page": 2})
+    assert second.text.count("data-review-dialog=") == 1
+    assert "Page 2 of 2" in second.text
+    assert "page=1\">Previous" in second.text
+    assert "q=sample" in second.text and "kind=job" in second.text
+
+    endpoint = f"/admin/listings/9109/{action}?q=sample&kind=job&page=2"
+    headers = {"Accept": "application/json"}
+    monkeypatch.setattr(boards, service, lambda *args, **kwargs: {"ok": False, "error": "Review failed"})
+    failed = admin_client.post(endpoint, headers=headers, data={"rejection_reason": "Keep this text"})
+    assert failed.status_code == 400
+    assert failed.json() == {"detail": "Review failed"}
+    assert len(rows) == 9
+
+    def review(*args, **kwargs):
+        rows.pop()
+        return {"ok": True}
+
+    monkeypatch.setattr(boards, service, review)
+    approved = admin_client.post(endpoint, headers=headers, data={"rejection_reason": "Keep this text"})
+    assert approved.status_code == 200
+    redirect = approved.json()["redirect"]
+    assert "page=2#reviewHeading" in redirect
+    page = admin_client.get(redirect)
+    assert ("Page 1 of 1" in page.text) == (subpage != "moderation")
+    assert "page=2" not in str(page.url)
+    assert page.text.count("data-review-dialog=") == 8
+    assert 'aria-label="Dismiss message"' in page.text
 
 
 def test_overview_empty_attention_state(admin_client, monkeypatch):
@@ -535,7 +587,7 @@ def test_pending_listings_show_expanded_fields(admin_client, alumni_client):
         assert text in page.text
 
 
-def test_pending_submissions_are_collapsed_by_default(admin_client, monkeypatch):
+def test_pending_submission_dialogs_are_closed_by_default(admin_client, monkeypatch):
     _isolate_admin_context(
         monkeypatch,
         pending=[_sample_listing(8201), _sample_listing(8202)],
@@ -546,16 +598,16 @@ def test_pending_submissions_are_collapsed_by_default(admin_client, monkeypatch)
     assert len(details) == 2
     ids = []
     for attrs, content in details:
-        assert 'class="admin-submission"' in attrs
+        assert "submission-details" in attrs
         assert not re.search(r"\bopen\b", attrs)
-        assert "<summary" in content
+        assert "data-review-cancel" in content
         match = re.search(r'\bid="(submissionDetails\d+)"', attrs)
         assert match
         ids.append(match.group(1))
     assert len(set(ids)) == 2
 
 
-def test_pending_submission_summary_shows_key_information(admin_client, monkeypatch):
+def test_pending_submission_table_shows_key_information(admin_client, monkeypatch):
     _isolate_admin_context(
         monkeypatch,
         pending=[
@@ -574,24 +626,20 @@ def test_pending_submission_summary_shows_key_information(admin_client, monkeypa
         ],
     )
 
-    details = _submission_details(admin_client.get("/admin/moderation").text)
+    html = admin_client.get("/admin/moderation").text
+    summaries = re.findall(r'<tr id="submission\d+">(.*?)</tr>', html, re.DOTALL)
 
-    assert len(details) == 2
+    assert len(summaries) == 2
     expected = (
-        (8301, "Summary Job", "Job", "2099-03-04T09:30:00+00:00"),
-        (8302, "Summary Event", "Event", "2099-05-06T17:00:00+00:00"),
+        (8301, "Summary Job", "Job", "4 Mar 2099, 5:30 a.m."),
+        (8302, "Summary Event", "Event", "6 May 2099, 1:00 p.m."),
     )
-    for (_, content), (listing_id, title, kind, created_at) in zip(details, expected):
-        summary_match = re.search(r"<summary\b[^>]*>(.*?)</summary>", content, re.DOTALL)
-        assert summary_match
-        summary = summary_match.group(1)
-
+    for summary, (listing_id, title, kind, created_at) in zip(summaries, expected):
         assert title in summary
-        assert f"Listing #{listing_id}" in summary
+        assert f"Listing #{listing_id}" not in summary
         assert kind in summary
         assert "Test Author" in summary
         assert created_at in summary
-        assert "Status:" in summary
         assert "Pending" in summary
         assert "Review details" in summary
 
@@ -606,7 +654,7 @@ def test_pending_submission_actions_stay_outside_summary_and_keep_csrf(
 
     assert len(details) == 1
     _, content = details[0]
-    summary_match = re.search(r"<summary\b[^>]*>(.*?)</summary>", content, re.DOTALL)
+    summary_match = re.search(r'<button\b[^>]*data-review-dialog="submissionDetails8401"[^>]*>(.*?)</button>', html, re.DOTALL)
     assert summary_match
     summary = summary_match.group(1)
 
@@ -617,11 +665,13 @@ def test_pending_submission_actions_stay_outside_summary_and_keep_csrf(
     assert "/admin/listings/8401/reject" in content
     assert content.count('name="csrf_token"') == 2
     assert 'name="rejection_reason"' in content
-    assert "Optional. Tell the author what to change" in content
-    assert "Approve listing #8401" in content
-    assert "Reject listing #8401" in content
+    assert 'id="moderationReject8401" hidden' in content
+    assert ">Confirm rejection</button>" in content
+    assert ">Approve listing</button>" in content
+    assert "Optional. The author can see this reason." in content
+    assert ">Reject listing</button>" in content
     assert content.count("data-admin-action") == 2
-    assert "button.disabled = true;" in html
+    assert "js/admin-review.js" in html
 
 
 def test_admin_approves_pending_listing(admin_client, alumni_client):
@@ -1057,10 +1107,10 @@ def test_pending_cards_escape_user_content_and_label_actions(admin_client, monke
     assert "&lt;img src=x onerror=alert(1)&gt;" in html
     assert "Example &amp; Co" in html
     assert "Listing #4242" in html
-    assert "Approve listing #4242" in html
-    assert "Reject listing #4242" in html
+    assert ">Approve listing</button>" in html
+    assert ">Reject listing</button>" in html
     assert 'name="rejection_reason"' in html
-    assert "Optional. Tell the author what to change" in html
+    assert "Optional. The author can see this reason." in html
     assert "text-break" in html
 
 
