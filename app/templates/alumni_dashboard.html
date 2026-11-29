@@ -72,7 +72,7 @@ data-listing="{{ {
   <div class="col-6 col-lg-2">
     <select class="form-select" name="listing_status" aria-label="Listing status">
       <option value="">All statuses</option>
-      {% for value in ('published', 'pending', 'rejected') %}
+      {% for value in ('published', 'pending', 'rejected', 'removed') %}
       <option value="{{ value }}"{% if listing_status == value %} selected{% endif %}>{{ value|capitalize }}</option>
       {% endfor %}
     </select>
@@ -111,6 +111,8 @@ data-listing="{{ {
           <span class="badge bg-warning text-dark">Pending</span>
           {% elif listing.status == 'rejected' %}
           <span class="badge bg-danger">Rejected</span>
+          {% elif listing.status == 'removed' %}
+          <span class="badge bg-dark">Removed</span>
           {% else %}
           <span class="badge bg-secondary">{{ listing.status | capitalize | e }}</span>
           {% endif %}
@@ -126,7 +128,10 @@ data-listing="{{ {
         <td>
           <div class="submission-actions d-flex flex-wrap flex-lg-nowrap align-items-center gap-2">
           <button type="button" class="btn btn-sm btn-outline-primary text-nowrap" data-view-details="details-{{ loop.index }}" aria-haspopup="dialog">View details</button>
-          {% if listing.deletion_requested is defined and listing.deletion_requested %}
+          {% if listing.status == 'removed' %}
+          <span class="badge bg-secondary text-wrap">Removed by admin{% if listing.removed_by %} · {{ moderators.get(listing.removed_by, 'Admin #' ~ listing.removed_by) | e }}{% endif %}</span>
+          {% if listing.removal_reason %}<div class="small text-body-secondary mt-1">Reason: {{ listing.removal_reason | e }}</div>{% endif %}
+          {% elif listing.deletion_requested is defined and listing.deletion_requested %}
           <span class="badge bg-info text-dark">Deletion requested — awaiting admin review</span>
           {% elif listing.revision_requested is defined and listing.revision_requested %}
           <span class="badge bg-info text-dark">Revision requested — awaiting admin review</span>
@@ -167,6 +172,10 @@ data-listing="{{ {
       ('event_time', 'Event time'),
       ('registration_information', 'Registration'),
       ('rejection_reason', 'Rejection reason'),
+      ('warning_message', 'Warning'),
+      ('warned_at', 'Warning sent at'),
+      ('removed_at', 'Removed at'),
+      ('removal_reason', 'Removal reason'),
     ] %}
       {% if listing[field] %}
       <dt class="col-sm-4">{{ label }}</dt>
@@ -181,6 +190,10 @@ data-listing="{{ {
       </dd>
       {% endif %}
     {% endfor %}
+    {% if listing.removed_by %}
+    <dt class="col-sm-4">Removed by</dt>
+    <dd class="col-sm-8">{{ moderators.get(listing.removed_by, 'Admin #' ~ listing.removed_by) | e }}</dd>
+    {% endif %}
   </dl>
   <form method="dialog" class="text-end">
     <button type="submit" class="btn btn-primary" autofocus>Close</button>

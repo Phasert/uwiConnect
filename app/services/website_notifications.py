@@ -15,6 +15,7 @@ from app.database import engine
 from app.models.notification import Notification
 from app.services.observer import (
     CAMPAIGN_SENT,
+    MODERATION_EVENT_TYPES,
     NotificationEvent,
     notification_publisher,
 )
@@ -48,7 +49,11 @@ def _is_duplicate_notification(exc: IntegrityError) -> bool:
 
 class WebsiteNotificationObserver:
     def __call__(self, event: NotificationEvent) -> None:
-        if event.event_type == CAMPAIGN_SENT:
+        if event.event_type in MODERATION_EVENT_TYPES:
+            recipient_ids = (
+                recipient.user_id for recipient in event.require_explicit_recipients()
+            )
+        elif event.event_type == CAMPAIGN_SENT:
             recipient_ids = (
                 recipient.user_id for recipient in event.require_campaign_recipients()
             )

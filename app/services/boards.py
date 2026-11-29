@@ -14,7 +14,10 @@ from app.services.accounts import require_verified_alumni
 from app.services.board_auth import get_user
 from app.services.observer import (
     LISTING_PUBLISHED,
+    LISTING_REMOVED,
+    LISTING_WARNING,
     NotificationEvent,
+    NotificationRecipient,
     notification_publisher,
 )
 from app.services.qualification_options import DEPARTMENTS
@@ -44,11 +47,69 @@ _DETAIL_FIELDS = (
 )
 
 
+_PRIVATE_LISTING_FIELDS = (
+    "deletion_reason",
+    "warning_message",
+    "warned_by",
+    "warned_at",
+    "removal_reason",
+    "removed_by",
+    "removed_at",
+    "removal_event_id",
+)
+
+
 def _public_listing(listing: Listing) -> dict[str, Any]:
     """Serialize a listing for public boards without private request details."""
     data = listing.model_dump()
-    data.pop("deletion_reason", None)
+    for field in _PRIVATE_LISTING_FIELDS:
+        data.pop(field, None)
     return data
+
+
+def _author_recipient(listing: Listing) -> NotificationRecipient | None:
+    author = get_user(listing.author_id)
+    if author is None:
+        return None
+    return NotificationRecipient(
+        user_id=int(author["id"]),
+        email=str(author.get("email") or ""),
+    )
+
+
+def _notify_listing_author(
+    listing: Listing,
+    event_type: str,
+    message: str,
+    *,
+    event_id: str | None = None,
+) -> bool:
+    """Publish a private bell notification addressed only to the author."""
+    recipient = _author_recipient(listing)
+    if recipient is None:
+        return False
+    kwargs: dict[str, Any] = {}
+    if event_id is not None:
+        kwargs["event_id"] = event_id
+    notification_publisher.notify(
+        NotificationEvent(
+            event_type=event_type,
+            listing_id=listing.id,
+            kind=listing.kind,
+            message=message,
+            recipients=(recipient,),
+            **kwargs,
+        )
+    )
+    return True
+
+
+def _warning_message(listing: Listing, message: str) -> str:
+    return f'Warning about your listing "{listing.title}": {message}'
+
+
+def _removal_message(listing: Listing, reason: str) -> str:
+    return f'Your listing "{listing.title}" was removed from the boards. Reason: {reason}'
 
 
 def _clean_listing_data(data: dict[str, Any]) -> dict[str, Any]:
@@ -119,6 +180,53 @@ def _prepare_listing_update(
     return data, _validate_listing_data(data)
 
 
+def _published_statement(
+    *,
+    kind: str | None = None,
+    q: str | None = None,
+    category: str | None = None,
+    faculty: str | None = None,
+    department: str | None = None,
+):
+    today = _local_today().isoformat()
+    stmt = select(Listing).where(
+        Listing.status == "published",
+        or_(
+            and_(
+                Listing.kind == "job",
+                or_(
+                    Listing.application_deadline.is_(None),
+                    Listing.application_deadline >= today,
+                ),
+            ),
+            and_(
+                Listing.kind == "event",
+                or_(Listing.event_date.is_(None), Listing.event_date >= today),
+            ),
+        ),
+    )
+    if kind:
+        stmt = stmt.where(Listing.kind == kind)
+    if q:
+        pattern = f"%{q}%"
+        stmt = stmt.where(
+            or_(Listing.title.ilike(pattern), Listing.body.ilike(pattern))
+        )
+    if category:
+        stmt = stmt.where(
+            or_(
+                Listing.category.ilike(category),
+                Listing.faculty.ilike(category),
+                Listing.department.ilike(category),
+            )
+        )
+    if faculty:
+        stmt = stmt.where(Listing.faculty.ilike(faculty))
+    if department:
+        stmt = stmt.where(Listing.department.ilike(department))
+    return stmt.order_by(Listing.id.desc())
+
+
 def browse_published(
     *,
     kind: str | None = None,
@@ -128,44 +236,26 @@ def browse_published(
     department: str | None = None,
 ) -> list[dict[str, Any]]:
     with Session(engine) as session:
-        today = _local_today().isoformat()
-        stmt = select(Listing).where(
-            Listing.status == "published",
-            or_(
-                and_(
-                    Listing.kind == "job",
-                    or_(
-                        Listing.application_deadline.is_(None),
-                        Listing.application_deadline >= today,
-                    ),
-                ),
-                and_(
-                    Listing.kind == "event",
-                    or_(Listing.event_date.is_(None), Listing.event_date >= today),
-                ),
-            ),
+        stmt = _published_statement(
+            kind=kind, q=q, category=category, faculty=faculty, department=department
         )
-        if kind:
-            stmt = stmt.where(Listing.kind == kind)
-        if q:
-            pattern = f"%{q}%"
-            stmt = stmt.where(
-                or_(Listing.title.ilike(pattern), Listing.body.ilike(pattern))
-            )
-        if category:
-            stmt = stmt.where(
-                or_(
-                    Listing.category.ilike(category),
-                    Listing.faculty.ilike(category),
-                    Listing.department.ilike(category),
-                )
-            )
-        if faculty:
-            stmt = stmt.where(Listing.faculty.ilike(faculty))
-        if department:
-            stmt = stmt.where(Listing.department.ilike(department))
-        stmt = stmt.order_by(Listing.id.desc())
         return [_public_listing(row) for row in session.exec(stmt).all()]
+
+
+def list_published(
+    *,
+    kind: str | None = None,
+    q: str | None = None,
+    category: str | None = None,
+    faculty: str | None = None,
+    department: str | None = None,
+) -> list[dict[str, Any]]:
+    """Published rows for admin management, including private moderation fields."""
+    with Session(engine) as session:
+        stmt = _published_statement(
+            kind=kind, q=q, category=category, faculty=faculty, department=department
+        )
+        return [row.model_dump() for row in session.exec(stmt).all()]
 
 
 def submit_listing(
@@ -408,6 +498,20 @@ def list_rejected(
         return [r.model_dump() for r in rows]
 
 
+def list_removed(
+    *,
+    q: str | None = None,
+    kind: str | None = None,
+    sort: str = "created_desc",
+) -> list[dict[str, Any]]:
+    with Session(engine) as session:
+        stmt = select(Listing).where(Listing.status == "removed")
+        stmt = _apply_listing_filters(stmt, q=q, kind=kind)
+        stmt = stmt.order_by(*_listing_order(sort))
+        rows = session.exec(stmt).all()
+        return [row.model_dump() for row in rows]
+
+
 def count_deletion_requests(admin_id: int) -> int:
     user = get_user(admin_id)
     if not user or user["role"] != "admin":
@@ -637,3 +741,81 @@ def reject_listing(
         session.refresh(listing)
         row = listing.model_dump()
     return {"ok": True, "listing": row}
+
+
+def warn_listing(
+    admin_id: int, listing_id: int, message: str | None = None
+) -> dict[str, Any]:
+    user = get_user(admin_id)
+    if not user or user["role"] != "admin":
+        return {"ok": False, "error": "admin only"}
+    message = (message or "").strip()
+    if not message:
+        return {"ok": False, "error": "warning message is required"}
+
+    with Session(engine) as session:
+        listing = session.get(Listing, listing_id)
+        if listing is None:
+            return {"ok": False, "error": "listing not found"}
+        if listing.status != "published":
+            return {"ok": False, "error": "only published listings can be warned"}
+
+        listing.warning_message = message
+        listing.warned_by = admin_id
+        listing.warned_at = _now()
+        session.add(listing)
+        session.commit()
+        session.refresh(listing)
+        row = listing.model_dump()
+
+    notified = _notify_listing_author(
+        listing, LISTING_WARNING, _warning_message(listing, message)
+    )
+    return {"ok": True, "listing": row, "notified": notified}
+
+
+def remove_listing_from_boards(
+    admin_id: int, listing_id: int, reason: str | None = None
+) -> dict[str, Any]:
+    user = get_user(admin_id)
+    if not user or user["role"] != "admin":
+        return {"ok": False, "error": "admin only"}
+    reason = (reason or "").strip()
+    if not reason:
+        return {"ok": False, "error": "removal reason is required"}
+
+    with Session(engine) as session:
+        listing = session.get(Listing, listing_id)
+        if listing is None:
+            return {"ok": False, "error": "listing not found"}
+        already_removed = listing.status == "removed"
+        if not already_removed and listing.status != "published":
+            return {"ok": False, "error": "only published listings can be removed"}
+
+        if not already_removed:
+            listing.status = "removed"
+            listing.removal_reason = reason
+            listing.removed_by = admin_id
+            listing.removed_at = _now()
+            listing.removal_event_id = f"listing-removed:{listing_id}"
+            session.add(listing)
+            session.commit()
+            session.refresh(listing)
+        row = listing.model_dump()
+
+    # Reusing the stored event id makes retries safe: the notification unique
+    # index absorbs a repeated publish while a failed first attempt can still
+    # be retried without creating a second bell message.
+    event_id = listing.removal_event_id or f"listing-removed:{listing_id}"
+    notified = _notify_listing_author(
+        listing,
+        LISTING_REMOVED,
+        _removal_message(listing, listing.removal_reason or reason),
+        event_id=event_id,
+    )
+    return {
+        "ok": True,
+        "listing": row,
+        "already_removed": already_removed,
+        "notified": notified,
+    }

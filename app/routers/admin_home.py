@@ -11,20 +11,22 @@ from app.utilities.flash import flash
 from . import router, templates
 
 
-def _author_names(listings):
+def _user_names(user_ids) -> dict[int, str]:
     names = {}
-    for listing in listings:
-        author_id = listing.get("author_id")
-        if author_id is None:
+    for user_id in user_ids:
+        if user_id is None or user_id in names:
             continue
-        if author_id not in names:
-            author = get_user(author_id)
-            names[author_id] = (
-                (author.get("display_name") or author.get("email"))
-                if author
-                else f"Author #{author_id}"
-            )
+        user = get_user(user_id)
+        names[user_id] = (
+            (user.get("display_name") or user.get("email"))
+            if user
+            else f"User #{user_id}"
+        )
     return names
+
+
+def _author_names(listings):
+    return _user_names(listing.get("author_id") for listing in listings)
 
 
 PENDING_PREVIEW_LIMIT = 5
@@ -38,7 +40,7 @@ LISTING_SORT_OPTIONS = {"created_desc", "created_asc", "title_asc", "title_desc"
 REVISION_SORT_OPTIONS = {"requested_desc", "requested_asc", "title_asc", "title_desc"}
 CAMPAIGN_SORT_OPTIONS = {"created_desc", "created_asc", "subject_asc", "subject_desc"}
 LISTING_KIND_OPTIONS = {"", "job", "event"}
-LISTING_STATUS_OPTIONS = {"published", "pending", "rejected"}
+LISTING_STATUS_OPTIONS = {"published", "pending", "rejected", "removed"}
 CAMPAIGN_STATUS_OPTIONS = {"", "draft", "scheduled", "sending", "sent"}
 ADMIN_LISTING_PAGE_SIZE = 10
 
@@ -115,7 +117,9 @@ def _admin_listing_rows(listing_status: str) -> list[dict]:
         return boards.list_pending()
     if listing_status == "rejected":
         return boards.list_rejected()
-    return boards.browse_published()
+    if listing_status == "removed":
+        return boards.list_removed()
+    return boards.list_published()
 
 
 def _sort_listings(rows: list[dict]) -> list[dict]:
@@ -188,9 +192,14 @@ async def admin_listings_view(request: Request, user: AdminDep):
         {
             "listings": listings,
             "authors": _author_names(listings),
+            "moderators": _user_names(
+                {listing.get("warned_by") for listing in listings}
+                | {listing.get("removed_by") for listing in listings}
+            ),
             "filters": filters,
             "result_count": result_count,
             "filter_query": _filter_query(filters),
+            "action_query": _filter_query({**filters, "page": str(page)}),
             "page": page,
             "page_count": page_count,
             "page_urls": page_urls,
@@ -312,6 +321,59 @@ async def admin_reject_listing(
             "danger",
         )
     return _redirect(request, "admin_moderation_view", filters)
+
+
+def _admin_listing_action_filters(request: Request) -> dict[str, str]:
+    filters = _admin_listing_filter_state(request)
+    page = request.query_params.get("page")
+    if page:
+        filters["page"] = str(_page_number(page))
+    return filters
+
+
+@router.post("/admin/listings/{listing_id}/warn")
+async def admin_warn_listing(
+    request: Request,
+    listing_id: int,
+    user: AdminDep,
+    warning_message: str | None = Form(default=None),
+):
+    filters = _admin_listing_action_filters(request)
+    result = boards.warn_listing(user.id, listing_id, warning_message)
+    if result.get("ok"):
+        flash(request, f"Listing #{listing_id} author warned.", "success")
+    else:
+        flash(
+            request,
+            result.get("error", "The warning could not be sent."),
+            "danger",
+        )
+    return _redirect(request, "admin_listings_view", filters)
+
+
+@router.post("/admin/listings/{listing_id}/remove")
+async def admin_remove_listing(
+    request: Request,
+    listing_id: int,
+    user: AdminDep,
+    removal_reason: str | None = Form(default=None),
+):
+    filters = _admin_listing_action_filters(request)
+    result = boards.remove_listing_from_boards(user.id, listing_id, removal_reason)
+    if result.get("ok"):
+        message = (
+            f"Listing #{listing_id} was already removed from the boards."
+            if result.get("already_removed")
+            else f"Listing #{listing_id} removed from the boards."
+        )
+        flash(request, message, "success")
+    else:
+        flash(
+            request,
+            result.get("error", "The listing could not be removed."),
+            "danger",
+        )
+    return _redirect(request, "admin_listings_view", filters)
 
 
 @router.post("/admin/listings/{listing_id}/deletion-request/approve")
