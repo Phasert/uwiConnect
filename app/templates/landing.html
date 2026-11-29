@@ -157,15 +157,12 @@
             <h2 id="featuredHeading" class="landing-section-title">Featured opportunities</h2>
             <p class="landing-section-intro mb-0">A snapshot of currently published jobs and events.</p>
           </div>
+          {% if featured_access %}
           <div class="landing-featured-links">
-            {% if featured_access %}
             <a class="btn btn-sm btn-outline-primary" href="{{ url_for('user_home_view') }}?kind=job">All jobs</a>
             <a class="btn btn-sm btn-outline-primary" href="{{ url_for('user_home_view') }}?kind=event">All events</a>
-            {% else %}
-            <a class="btn btn-sm btn-outline-primary" href="{{ url_for('login_view') }}">Sign in</a>
-            <a class="btn btn-sm btn-outline-primary" href="{{ url_for('register_view') }}">Register</a>
-            {% endif %}
           </div>
+          {% endif %}
         </div>
         {% if featured_access %}
         <div class="row g-4 mt-1">
@@ -231,9 +228,9 @@
           </div>
         </div>
         <p class="landing-section-intro mt-3">Sign in or register to explore jobs and events shared with the UWI alumni community.</p>
-        <div class="landing-cta mt-3">
+        <div class="landing-cta landing-cta-wide mt-3">
           <a class="btn-landing btn-landing-primary" href="{{ url_for('login_view') }}">Sign in</a>
-          <a class="btn-landing btn-landing-ghost" href="{{ url_for('register_view') }}">Register</a>
+          <a class="btn-landing btn-landing-register" href="{{ url_for('register_view') }}">Register</a>
         </div>
         {% endif %}
       </div>

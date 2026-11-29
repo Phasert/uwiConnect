@@ -304,6 +304,20 @@ a {
   color: var(--brand-accent-ink);
 }
 
+.btn-landing-register {
+  background: var(--brand-bg);
+  color: #fff;
+}
+
+.btn-landing-register:hover {
+  background: color-mix(in srgb, var(--brand-bg) 85%, #fff);
+  color: #fff;
+}
+
+.landing-cta-wide {
+  gap: 1.5rem;
+}
+
 .btn-landing-ghost {
   background: transparent;
   color: #fff;
