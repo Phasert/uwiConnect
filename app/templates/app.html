@@ -1,4 +1,5 @@
 {% extends "authenticated-base.html" %}
+{% from "partials/filter_bar.html" import filter_bar %}
 {% from 'partials/qualification_fields.html' import faculty_select, department_select %}
 
 {% block body_class %}boards-page{% endblock %}
@@ -6,7 +7,7 @@
 {% block title %}Browse boards · UWI Connect{% endblock %}
 
 {% block external_css %}
-<link href="{{ url_for('static', path='css/boards.css') }}?v=3" rel="stylesheet">
+<link href="{{ url_for('static', path='css/boards.css') }}?v=4" rel="stylesheet">
 {% endblock %}
 
 {% macro friendly_date(value) -%}
@@ -60,42 +61,20 @@
 {% set visible_jobs = job_count|default(cards|selectattr('kind', 'equalto', 'job')|list|length) %}
 {% set visible_events = event_count|default(cards|selectattr('kind', 'equalto', 'event')|list|length) %}
 <div class="app-content-width board-content">
-  <form class="board-filters" action="{{ url_for('user_home_view') }}" method="get">
-    <div class="board-filter board-filter-search">
-      <label class="visually-hidden" for="boardSearch">Search listings</label>
-      <span class="board-filter-icon" aria-hidden="true">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
-          <circle cx="10.5" cy="10.5" r="6.5"></circle>
-          <path d="m15.5 15.5 4.5 4.5"></path>
-        </svg>
-      </span>
-      <input class="board-control" type="search" id="boardSearch" name="q" value="{{ q|e }}" placeholder="Search jobs, events, or keywords..." aria-label="Search listings">
-    </div>
-
-    <div class="board-filter board-filter-type">
-      <label class="visually-hidden" for="boardKind">Listing type</label>
-      <select class="board-control" id="boardKind" name="kind" aria-label="Listing type">
-        <option value="">All types</option>
-        <option value="job"{% if kind == "job" %} selected{% endif %}>Jobs</option>
-        <option value="event"{% if kind == "event" %} selected{% endif %}>Events</option>
-      </select>
-    </div>
-
-    <div class="board-filter board-filter-faculty">
+  {% call filter_bar(url_for('user_home_view'), 'Filter alumni boards', 'boardSearch', q, 'Search jobs, events, or keywords...', 'Search listings', floating=true) %}
+    {% if kind %}
+    <input type="hidden" name="kind" value="{{ kind|e }}">
+    {% endif %}
+    <div class="filter-bar__field filter-bar__faculty">
       <label class="visually-hidden" for="boardFaculty">Faculty</label>
       {{ faculty_select('boardFaculty', 'boardDepartment', faculty|default(''), placeholder='All faculties') }}
     </div>
 
-    <div class="board-filter board-filter-department">
+    <div class="filter-bar__field filter-bar__department">
       <label class="visually-hidden" for="boardDepartment">Department</label>
       {{ department_select('boardDepartment', faculty|default(''), department|default(''), placeholder='All departments') }}
     </div>
-
-    <div class="board-filter-actions">
-      <a class="board-clear" href="{{ url_for('user_home_view') }}">Clear filters</a>
-      <button class="board-search-button" type="submit">Search</button>
-    </div>
-  </form>
+  {% endcall %}
 
   <nav class="board-tabs" aria-label="Listing types">
     <div class="board-tab-list">

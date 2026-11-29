@@ -1,4 +1,5 @@
 {% extends "authenticated-base.html" %}
+{% from "partials/filter_bar.html" import filter_bar %}
 {% from "partials/admin_macros.html" import admin_page_header, listing_kind_label with context %}
 {% block title %}Listing moderation · Admin · UWI Connect{% endblock %}
 
@@ -40,33 +41,25 @@
 
 <section class="card admin-management-card" id="moderation" aria-labelledby="moderationHeading" data-review-section>
   <div class="card-body">
-    <form method="get" action="{{ url_for('admin_moderation_view') }}" class="row g-2 align-items-end mb-3" aria-label="Filter pending listings">
-      <div class="col-12 col-md-4">
-        <label class="form-label small mb-1" for="moderationQ">Search title or description</label>
-        <input class="form-control form-control-sm" id="moderationQ" name="q" type="search" value="{{ filters.q | e }}" placeholder="Search listings">
-      </div>
-      <div class="col-6 col-md-2">
-        <label class="form-label small mb-1" for="moderationKind">Type</label>
-        <select class="form-select form-select-sm" id="moderationKind" name="kind">
+    {% call filter_bar(url_for('admin_moderation_view'), 'Filter pending listings', 'moderationQ', filters.q, 'Search listings', 'Search title or description') %}
+      <div class="filter-bar__field">
+        <label class="visually-hidden" for="moderationKind">Type</label>
+        <select class="form-select" id="moderationKind" name="kind">
           <option value=""{% if filters.kind == '' %} selected{% endif %}>All types</option>
           <option value="job"{% if filters.kind == 'job' %} selected{% endif %}>Job</option>
           <option value="event"{% if filters.kind == 'event' %} selected{% endif %}>Event</option>
         </select>
       </div>
-      <div class="col-6 col-md-2">
-        <label class="form-label small mb-1" for="moderationSort">Sort by</label>
-        <select class="form-select form-select-sm" id="moderationSort" name="sort">
+      <div class="filter-bar__field">
+        <label class="visually-hidden" for="moderationSort">Sort by</label>
+        <select class="form-select" id="moderationSort" name="sort">
           <option value="created_desc"{% if filters.sort == 'created_desc' %} selected{% endif %}>Newest first</option>
           <option value="created_asc"{% if filters.sort == 'created_asc' %} selected{% endif %}>Oldest first</option>
           <option value="title_asc"{% if filters.sort == 'title_asc' %} selected{% endif %}>Title A–Z</option>
           <option value="title_desc"{% if filters.sort == 'title_desc' %} selected{% endif %}>Title Z–A</option>
         </select>
       </div>
-      <div class="col-12 col-md-auto d-flex gap-2">
-        <button type="submit" class="btn btn-sm btn-primary">Apply filters</button>
-        <a class="btn btn-sm btn-outline-secondary" href="{{ url_for('admin_moderation_view') }}">Reset</a>
-      </div>
-    </form>
+    {% endcall %}
 
     <p class="small text-body-secondary mb-3" role="status">{{ result_count }} result{% if result_count != 1 %}s{% endif %}{% if filters.q or filters.kind %} matching current filters{% endif %}.</p>
 

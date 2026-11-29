@@ -1,0 +1,19 @@
+{% macro filter_bar(action, label, search_id, query, placeholder, search_label, floating=false) %}
+<form class="filter-bar{% if floating %} filter-bar--floating{% endif %}" action="{{ action|e }}" method="get" role="search" aria-label="{{ label|e }}">
+  <div class="filter-bar__field filter-bar__search">
+    <label class="visually-hidden" for="{{ search_id|e }}">{{ search_label|e }}</label>
+    <span class="filter-bar__icon" aria-hidden="true">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
+        <circle cx="10.5" cy="10.5" r="6.5"></circle>
+        <path d="m15.5 15.5 4.5 4.5"></path>
+      </svg>
+    </span>
+    <input class="filter-bar__input" type="search" id="{{ search_id|e }}" name="q" value="{{ query|e }}" placeholder="{{ placeholder|e }}">
+  </div>
+  {{ caller() }}
+  <div class="filter-bar__actions">
+    <a class="filter-bar__clear" href="{{ action|e }}">Clear filters</a>
+    <button class="filter-bar__submit" type="submit">Search</button>
+  </div>
+</form>
+{% endmacro %}

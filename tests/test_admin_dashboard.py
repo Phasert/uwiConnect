@@ -1889,7 +1889,7 @@ def test_moderation_filters_search_kind_sort_and_reset(admin_client, monkeypatch
     assert '<option value="job" selected' in page.text
     assert '<option value="title_desc" selected' in page.text
     assert "2 results matching current filters." in page.text
-    assert 'href="http://testserver/admin/moderation">Reset</a>' in page.text
+    assert 'href="http://testserver/admin/moderation">Clear filters</a>' in page.text
 
     reset = admin_client.get("/admin/moderation")
     assert "Gamma Job" in reset.text and "Beta Event" in reset.text and "Alpha Job" in reset.text
@@ -2220,7 +2220,7 @@ def test_admin_listing_search_by_title_and_kind_filter(admin_client, monkeypatch
     assert 'value="alpha"' in page.text
     assert '<option value="job" selected' in page.text
     assert "1 result matching current filters." in page.text
-    assert 'href="http://testserver/admin/listings">Reset</a>' in page.text
+    assert 'href="http://testserver/admin/listings">Clear filters</a>' in page.text
 
 
 def test_admin_listing_page_pagination_matches_published_count(

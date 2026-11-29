@@ -1,4 +1,5 @@
 {% extends "authenticated-base.html" %}
+{% from "partials/filter_bar.html" import filter_bar %}
 {% block title %}My submissions · UWI Connect{% endblock %}
 
 {% macro friendly_date(value) -%}
@@ -62,19 +63,15 @@ data-listing="{{ {
   <button type="button" class="btn-close" id="dismissListingMessage" aria-label="Close message"></button>
 </div>
 
-<form action="{{ url_for('user_dashboard_view') }}" method="get" class="row g-2 mb-4 align-items-end">
-  <div class="col-12 col-lg-5">
-    <input class="form-control" type="search" name="q" value="{{ q|default('')|e }}"
-           placeholder="Search titles and descriptions" aria-label="Search my submissions">
-  </div>
-  <div class="col-6 col-lg-2">
+{% call filter_bar(url_for('user_dashboard_view'), 'Filter my submissions', 'submissionSearch', q|default(''), 'Search titles and descriptions', 'Search my submissions') %}
+  <div class="filter-bar__field">
     <select class="form-select" name="kind" aria-label="Listing type">
       <option value="">All types</option>
       <option value="job"{% if kind == 'job' %} selected{% endif %}>Jobs</option>
       <option value="event"{% if kind == 'event' %} selected{% endif %}>Events</option>
     </select>
   </div>
-  <div class="col-6 col-lg-2">
+  <div class="filter-bar__field">
     <select class="form-select" name="listing_status" aria-label="Listing status">
       <option value="">All statuses</option>
       {% for value in ('published', 'pending', 'rejected', 'removed') %}
@@ -82,13 +79,7 @@ data-listing="{{ {
       {% endfor %}
     </select>
   </div>
-  <div class="col-12 col-lg-auto d-flex gap-2">
-    <button class="btn btn-primary" type="submit">Search</button>
-    {% if q or kind or listing_status %}
-    <a class="btn btn-outline-primary" href="{{ url_for('user_dashboard_view') }}">Clear</a>
-    {% endif %}
-  </div>
-</form>
+{% endcall %}
 
 {% if listings %}
 <div class="table-responsive">

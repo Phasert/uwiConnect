@@ -224,7 +224,7 @@ def test_header_filter_panel_and_detail_dialog_are_present(client):
     assert 'class="app-page-hero"' in page.text
     assert "Alumni Boards" in page.text
     assert "Discover job opportunities and events within the UWI alumni community." in page.text
-    assert 'class="board-filters"' in page.text
+    assert 'class="filter-bar filter-bar--floating"' in page.text
     assert 'placeholder="Search jobs, events, or keywords..."' in page.text
     assert '>Clear filters</a>' in page.text
     assert "css/boards.css?v=" in page.text
