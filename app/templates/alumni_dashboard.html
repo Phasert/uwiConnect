@@ -49,7 +49,6 @@ data-listing="{{ {
 
 <div class="app-actions mb-4">
   <a class="btn btn-primary" href="{{ url_for('submission_form_view') }}">Create submission</a>
-  <a class="secondary" href="{{ url_for('user_home_view') }}">Browse boards</a>
 </div>
 
 <div id="listingActionMessage" class="alert alert-dismissible d-none" data-csrf-token="{{ get_csrf_token(request)|e }}">
