@@ -6,7 +6,7 @@
 {% block title %}Browse boards · UWI Connect{% endblock %}
 
 {% block external_css %}
-<link href="{{ url_for('static', path='css/boards.css') }}?v=1" rel="stylesheet">
+<link href="{{ url_for('static', path='css/boards.css') }}?v=2" rel="stylesheet">
 {% endblock %}
 
 {% macro friendly_date(value) -%}
@@ -44,6 +44,11 @@
 {%- endmacro %}
 
 {% block subpage_content %}
+{% set cards = listings|default([]) %}
+{% set visible_total = total_results|default(cards|length) %}
+{% set visible_all = all_count|default(visible_total) %}
+{% set visible_jobs = job_count|default(cards|selectattr('kind', 'equalto', 'job')|list|length) %}
+{% set visible_events = event_count|default(cards|selectattr('kind', 'equalto', 'event')|list|length) %}
 <header class="board-page-header">
   <div class="board-container board-header-inner">
     <p class="board-eyebrow">Opportunities for graduates</p>
@@ -100,7 +105,7 @@
           <rect x="3" y="14" width="7" height="7" rx="1.5"></rect>
           <rect x="14" y="14" width="7" height="7" rx="1.5"></rect>
         </svg>
-        All <span class="board-tab-count">({{ all_count|default(0) }})</span>
+        All <span class="board-tab-count">({{ visible_all }})</span>
       </a>
       <a class="board-tab{% if kind == 'job' %} is-active{% endif %}" href="{{ jobs_url|default('')|e }}"
          {% if kind == 'job' %}aria-current="page"{% endif %}>
@@ -108,7 +113,7 @@
           <rect x="3" y="7" width="18" height="14" rx="2"></rect>
           <path d="M9 7V5a2 2 0 0 1 2-2h2a2 2 0 0 1 2 2v2M3 12h18"></path>
         </svg>
-        Jobs <span class="board-tab-count">({{ job_count|default(0) }})</span>
+        Jobs <span class="board-tab-count">({{ visible_jobs }})</span>
       </a>
       <a class="board-tab{% if kind == 'event' %} is-active{% endif %}" href="{{ events_url|default('')|e }}"
          {% if kind == 'event' %}aria-current="page"{% endif %}>
@@ -116,10 +121,10 @@
           <rect x="3" y="5" width="18" height="16" rx="2"></rect>
           <path d="M8 3v4M16 3v4M3 10h18"></path>
         </svg>
-        Events <span class="board-tab-count">({{ event_count|default(0) }})</span>
+        Events <span class="board-tab-count">({{ visible_events }})</span>
       </a>
     </div>
-    <p class="board-results-count">{{ total_results|default(0) }} result{% if total_results|default(0) != 1 %}s{% endif %}</p>
+    <p class="board-results-count">{{ visible_total }} result{% if visible_total != 1 %}s{% endif %}</p>
   </nav>
 
   <div class="board-grid">

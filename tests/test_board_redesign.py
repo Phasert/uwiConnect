@@ -1,5 +1,6 @@
 import re
 from html import unescape
+from pathlib import Path
 
 import pytest
 from csrf_test_helpers import csrf_token_from_html
@@ -226,7 +227,83 @@ def test_header_filter_panel_and_detail_dialog_are_present(client):
     assert 'class="board-filters"' in page.text
     assert 'placeholder="Search jobs, events, or keywords..."' in page.text
     assert '>Clear filters</a>' in page.text
-    assert "css/boards.css" in page.text
+    assert "css/boards.css?v=2" in page.text
     assert '<dialog' in page.text
     assert "dialog.showModal()" in page.text
     assert "Visible tab job" not in page.text
+
+
+def test_header_stacks_and_illustrations_are_contained():
+    css_path = Path(__file__).resolve().parents[1] / "app/static/css/boards.css"
+    css = css_path.read_text(encoding="utf-8")
+
+    header = re.search(r"\.board-header-inner\s*\{([^}]*)\}", css)
+    assert header
+    assert "flex-direction: column" in header.group(1)
+    assert "align-items: flex-start" in header.group(1)
+
+    media = re.search(r"\.board-card-media\s*\{([^}]*)\}", css)
+    assert media
+    assert "display: flex" in media.group(1)
+    assert "align-items: center" in media.group(1)
+    assert "justify-content: center" in media.group(1)
+
+    image = re.search(r"\.board-card-media img\s*\{([^}]*)\}", css)
+    assert image
+    assert "width: 88px" in image.group(1)
+    assert "height: 88px" in image.group(1)
+    assert "object-fit: contain" in image.group(1)
+
+    mobile_image = re.search(
+        r"@media \(max-width: 767\.98px\).*?\.board-card-media img\s*\{([^}]*)\}",
+        css,
+        re.DOTALL,
+    )
+    assert mobile_image
+    assert "width: 76px" in mobile_image.group(1)
+
+
+def test_counts_fall_back_to_rendered_listings_without_route_context():
+    from jinja2 import ChoiceLoader, DictLoader, Environment, FileSystemLoader
+
+    templates = Path(__file__).resolve().parents[1] / "app/templates"
+    env = Environment(
+        loader=ChoiceLoader([
+            DictLoader({
+                "authenticated-base.html": "{% block subpage_content %}{% endblock %}",
+                "base.html": "{% block content %}{% endblock %}",
+            }),
+            FileSystemLoader(templates),
+        ]),
+        autoescape=False,
+    )
+    env.globals["url_for"] = lambda *args, **kwargs: "/"
+
+    def sample(listing_id: int, kind: str) -> dict:
+        return {
+            "id": listing_id,
+            "kind": kind,
+            "title": f"Fallback {kind}",
+            "body": "Fallback body",
+            "created_at": "2026-11-29",
+        }
+
+    html = env.get_template("app.html").render(
+        listings=[sample(1, "job"), sample(2, "event")],
+        q="",
+        kind="",
+        user={"role": "alumni"},
+    )
+
+    assert 'All <span class="board-tab-count">(2)</span>' in html
+    assert 'Jobs <span class="board-tab-count">(1)</span>' in html
+    assert 'Events <span class="board-tab-count">(1)</span>' in html
+    assert '<p class="board-results-count">2 results</p>' in html
+
+    single = env.get_template("app.html").render(
+        listings=[sample(3, "job")],
+        q="",
+        kind="",
+        user={"role": "alumni"},
+    )
+    assert '<p class="board-results-count">1 result</p>' in single
