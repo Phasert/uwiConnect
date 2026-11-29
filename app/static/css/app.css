@@ -795,6 +795,31 @@ a {
   white-space: pre-wrap;
 }
 
+.board-card-title,
+.board-card-preview {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+}
+
+.board-card-title {
+  line-height: 1.3;
+  height: 2.6em;
+  -webkit-line-clamp: 2;
+}
+
+.app-main .board-card-preview {
+  max-width: none;
+  line-height: 1.5;
+  height: 4.5em;
+  -webkit-line-clamp: 3;
+}
+
+.board-card-footer {
+  min-height: 2.5rem;
+}
+
 .submission-actions .badge {
   white-space: normal;
   text-align: left;

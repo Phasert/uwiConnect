@@ -10,20 +10,6 @@ from app.utilities.flash import flash
 from . import router, templates
 
 
-def _dashboard_response(
-    request: Request,
-    user,
-):
-    return templates.TemplateResponse(
-        request=request,
-        name="alumni_dashboard.html",
-        context={
-            "user": user,
-            "listings": boards.list_by_author(user.id),
-        },
-    )
-
-
 def _submission_form_response(
     request: Request,
     user,
@@ -50,15 +36,35 @@ async def user_home_view(
     user: AlumniDep,
     q: str | None = None,
     kind: str | None = None,
+    faculty: str = "",
+    department: str = "",
+    page: int = 1,
 ):
+    department = department if faculty else ""
+    listings = boards.browse_published(
+        kind=kind, q=q, faculty=faculty, department=department
+    )
+    page_size = 8
+    page_count = max(1, (len(listings) + page_size - 1) // page_size)
+    page = min(max(1, page), page_count)
+    start = (page - 1) * page_size
+    board_url = request.url_for("user_home_view").include_query_params(
+        q=q or "", kind=kind or "", faculty=faculty, department=department
+    )
     return templates.TemplateResponse(
         request=request,
         name="app.html",
         context={
             "user": user,
-            "listings": boards.browse_published(kind=kind, q=q),
+            "listings": listings[start : start + page_size],
             "q": q or "",
             "kind": kind or "",
+            "faculty": faculty,
+            "department": department,
+            "page": page,
+            "page_count": page_count,
+            "previous_url": board_url.include_query_params(page=page - 1),
+            "next_url": board_url.include_query_params(page=page + 1),
         },
     )
 
@@ -67,8 +73,31 @@ async def user_home_view(
 async def user_dashboard_view(
     request: Request,
     user: AlumniDep,
+    q: str = "",
+    kind: str = "",
+    listing_status: str = "",
 ):
-    return _dashboard_response(request, user)
+    keyword = q.strip().casefold()
+    listings = [
+        listing for listing in boards.list_by_author(user.id)
+        if (not kind or listing["kind"] == kind)
+        and (not listing_status or listing["status"] == listing_status)
+        and (not keyword or any(
+            keyword in (listing.get(field) or "").casefold()
+            for field in ("title", "body")
+        ))
+    ]
+    return templates.TemplateResponse(
+        request=request,
+        name="alumni_dashboard.html",
+        context={
+            "user": user,
+            "listings": listings,
+            "q": q,
+            "kind": kind,
+            "listing_status": listing_status,
+        },
+    )
 
 
 @router.get("/app/dashboard/submit", response_class=HTMLResponse)

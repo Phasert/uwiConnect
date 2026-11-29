@@ -1,9 +1,13 @@
 import re
+from html import unescape
 
 from csrf_test_helpers import csrf_token_from_html
 from fastapi.testclient import TestClient
+from sqlmodel import Session
 
+from app.database import engine
 from app.main import app
+from app.models.listing import Listing
 from app.seed import seed
 from app.services.observer import notification_publisher
 from tests.listing_auth_helpers import (
@@ -298,3 +302,57 @@ def test_app_hides_unpublished_listings_and_shows_empty_message():
     assert "Hidden Frontend Pending" not in page.text
     assert "Hidden Frontend Rejected" not in page.text
     assert "No listings found" in page.text
+
+
+def test_board_filters_before_pagination_and_clear_restores_all_listings():
+    author = _login(VERIFIED_ALUMNI_EMAIL, VERIFIED_ALUMNI_PASSWORD)
+    with Session(engine) as session:
+        for index in range(9):
+            session.add(Listing(
+                author_id=author["id"], kind="job", status="published",
+                title=f"Placement match {index}", body="Details at https://example.org/apply",
+                created_at="2026-11-29", faculty="Engineering",
+                department="Civil & Environmental Engineering",
+            ))
+        for kind, faculty, department, title in (
+            ("event", "Engineering", "Civil & Environmental Engineering", "Placement event"),
+            ("job", "Engineering", "Chemical Engineering", "Placement chemical"),
+            ("job", "Social Sciences", "Economics", "Placement economics"),
+            ("job", "Engineering", "Civil & Environmental Engineering", "Unrelated role"),
+        ):
+            session.add(Listing(
+                author_id=author["id"], kind=kind, status="published", title=title,
+                body="Other details", created_at="2026-11-29",
+                faculty=faculty, department=department,
+            ))
+        session.commit()
+    _web_login()
+    filters = {
+        "q": "Placement", "kind": "job", "faculty": "Engineering",
+        "department": "Civil & Environmental Engineering",
+    }
+
+    first = client.get("/app", params=filters)
+    assert first.status_code == 200
+    assert first.text.count('<article class="card h-100">') == 8
+    assert "Page 1 of 2" in first.text
+    assert "Placement match 8" in first.text
+    assert "Placement match 0" not in first.text
+    assert 'href="https://example.org/apply"' in first.text
+    for title in ("Placement event", "Placement chemical", "Placement economics", "Unrelated role"):
+        assert title not in first.text
+
+    next_url = unescape(re.search(r'href="([^"]+)">Next</a>', first.text).group(1))
+    second = client.get(next_url)
+    assert "Page 2 of 2" in second.text
+    assert second.text.count('<article class="card h-100">') == 1
+    assert "Placement match 0" in second.text
+    assert ">Previous</a>" in second.text
+    assert ">Next</a>" not in second.text
+
+    clear_url = re.search(r'href="([^"]+)">Clear filters</a>', second.text).group(1)
+    cleared = client.get(clear_url)
+    assert "Page 1 of" in cleared.text
+    assert "Placement economics" in cleared.text
+    assert "Placement event" in cleared.text
+    assert 'name="q" value=""' in cleared.text
