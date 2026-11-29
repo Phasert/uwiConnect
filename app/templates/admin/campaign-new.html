@@ -1,0 +1,163 @@
+{% extends "authenticated-base.html" %}
+{% from "partials/admin_macros.html" import admin_page_header with context %}
+{% block title %}New campaign · Admin · UWI Connect{% endblock %}
+
+{% block external_css %}
+{{ super() }}
+<link href="{{ url_for('static', path='css/admin-dashboard.css') }}" rel="stylesheet">
+{% endblock %}
+
+{% block page_hero %}
+{{ admin_page_header("New campaign", "Create, send, or schedule a campaign for eligible alumni.") }}
+{% endblock %}
+
+{% block subpage_content %}
+<div class="admin-dashboard">
+
+<div class="d-flex flex-wrap gap-2 mb-3">
+  <a class="btn btn-sm btn-outline-primary" href="{{ url_for('admin_campaigns_view') }}">Manage campaigns</a>
+</div>
+
+<section class="card admin-panel" id="campaignForm" aria-labelledby="campaignFormHeading">
+  <div class="card-body">
+    <h2 id="campaignFormHeading" class="h5">Campaign details</h2>
+    <div class="alert alert-info small" role="note">
+      Campaign status reflects successful website notification delivery to eligible verified alumni.
+      If notification email is enabled, email delivery is attempted on a best-effort basis and email
+      failures alone do not trigger campaign retries. A “Sent” status does not guarantee delivery
+      to an inbox; per-recipient email preferences are not currently available.
+    </div>
+
+    {% if form_error %}
+    <div class="alert alert-danger" role="alert">{{ form_error | e }}</div>
+    {% endif %}
+
+    <form id="campaignCreateForm" method="post" action="{{ url_for('admin_create_campaign') }}" data-admin-action class="row g-3">
+      <input type="hidden" name="csrf_token" value="{{ get_csrf_token(request)|e }}">
+      <div class="col-12 col-md-6">
+        <label class="form-label" for="campaignSubject">Campaign title</label>
+        <input class="form-control" id="campaignSubject" name="subject" value="{{ form_values.subject | e }}" required />
+      </div>
+      <div class="col-12">
+        <label class="form-label" for="campaignBody">Message</label>
+        <textarea class="form-control" id="campaignBody" name="body" rows="4" required>{{ form_values.body | e }}</textarea>
+      </div>
+      <div class="col-12 col-md-6">
+        <label class="form-label" for="campaignAudience">Audience</label>
+        <select class="form-select" id="campaignAudience" name="audience_type">
+          <option value="all"{% if form_values.audience_type == 'all' %} selected{% endif %}>All eligible alumni</option>
+          <option value="faculty"{% if form_values.audience_type == 'faculty' %} selected{% endif %}>By faculty</option>
+          <option value="department"{% if form_values.audience_type == 'department' %} selected{% endif %}>By department</option>
+        </select>
+      </div>
+      <div class="col-12 col-md-6" id="campaignFacultyGroup">
+        <label class="form-label" for="campaignFaculty">Faculty</label>
+        <select class="form-select" id="campaignFaculty" name="faculty">
+          <option value="">Select a faculty</option>
+          {% if form_values.faculty and form_values.faculty not in audience_options.faculty %}
+          <option value="{{ form_values.faculty | e }}" selected>{{ form_values.faculty | e }}</option>
+          {% endif %}
+          {% for value in audience_options.faculty %}
+          <option value="{{ value|e }}"{% if form_values.faculty == value %} selected{% endif %}>{{ value|e }}</option>
+          {% endfor %}
+        </select>
+      </div>
+      <div class="col-12 col-md-6" id="campaignDepartmentGroup">
+        <label class="form-label" for="campaignDepartment">Department</label>
+        <select class="form-select" id="campaignDepartment" name="department">
+          <option value="">Select a department</option>
+          {% if form_values.department and form_values.department not in audience_options.department %}
+          <option value="{{ form_values.department | e }}" selected>{{ form_values.department | e }}</option>
+          {% endif %}
+          {% for value in audience_options.department %}
+          <option value="{{ value|e }}"{% if form_values.department == value %} selected{% endif %}>{{ value|e }}</option>
+          {% endfor %}
+        </select>
+      </div>
+      <div class="col-12 mt-2 border-top pt-3">
+        <h3 class="h6">Delivery options</h3>
+        <p class="small text-body-secondary mb-2">Choose when this campaign should be delivered.</p>
+        <div class="row g-2 align-items-end">
+          <div class="col-12 col-md-5">
+            <label class="form-label" for="campaignScheduleAt">Schedule for (local time)</label>
+            <input class="form-control" type="datetime-local" id="campaignScheduleAt" name="schedule_at_local" value="{{ form_values.schedule_at_local | e }}" />
+            <input type="hidden" name="scheduled_at" value="{{ form_values.scheduled_at | e }}" />
+          </div>
+        </div>
+      </div>
+      <div class="col-12 d-flex flex-wrap gap-2">
+        <button type="submit" name="campaign_action" value="draft" class="btn btn-primary">Create draft</button>
+        <button type="submit" name="campaign_action" value="send" class="btn btn-success">Send now</button>
+        <button type="submit" name="campaign_action" value="schedule" class="btn btn-outline-primary">Schedule</button>
+        <a class="btn btn-outline-secondary" href="{{ url_for('admin_campaigns_view') }}">Manage campaigns</a>
+      </div>
+    </form>
+  </div>
+</section>
+</div>
+{% endblock %}
+
+{% block subpage_scripts %}
+<script>
+(function () {
+  const form = document.getElementById('campaignCreateForm');
+  const audience = document.getElementById('campaignAudience');
+  const scheduleInput = document.getElementById('campaignScheduleAt');
+  const hiddenSchedule = form && form.querySelector('input[name="scheduled_at"]');
+  const actionButtons = form ? form.querySelectorAll('button[type="submit"][name="campaign_action"]') : [];
+  const fields = {
+    faculty: document.getElementById('campaignFaculty'),
+    department: document.getElementById('campaignDepartment')
+  };
+
+  if (!form || !audience || !scheduleInput || !hiddenSchedule) {
+    return;
+  }
+
+  function clearInactiveAudienceValues() {
+    Object.keys(fields).forEach(function (kind) {
+      if (audience.value !== kind) {
+        fields[kind].value = '';
+      }
+    });
+  }
+
+  function syncAudience() {
+    Object.keys(fields).forEach(function (kind) {
+      fields[kind].required = audience.value === kind;
+    });
+  }
+
+  actionButtons.forEach(function (button) {
+    button.addEventListener('click', function () {
+      scheduleInput.required = button.value === 'schedule';
+      if (button.value !== 'schedule') {
+        hiddenSchedule.value = '';
+      }
+    });
+  });
+
+  form.addEventListener('submit', function (event) {
+    clearInactiveAudienceValues();
+    const submitter = event.submitter || document.activeElement;
+    if (submitter && submitter.value === 'schedule') {
+      if (scheduleInput.value) {
+        hiddenSchedule.value = new Date(scheduleInput.value).toISOString();
+      }
+    } else {
+      hiddenSchedule.value = '';
+    }
+    if (submitter) {
+      submitter.disabled = true;
+      submitter.textContent = 'Working...';
+    }
+  });
+
+  audience.addEventListener('change', function () {
+    clearInactiveAudienceValues();
+    syncAudience();
+  });
+  syncAudience();
+})();
+</script>
+{% endblock %}

@@ -69,7 +69,7 @@ def test_every_dashboard_post_form_has_csrf_field():
             "/admin/moderation",
             "/admin/revisions",
             "/admin/deletions",
-            "/admin/campaigns",
+            "/admin/campaigns/new",
         )
     )
 
@@ -113,7 +113,7 @@ def test_alumni_submission_works_with_hidden_token_and_no_header():
 
 def test_admin_campaign_works_with_hidden_token_and_no_header():
     client = _client(ADMIN_EMAIL, ADMIN_PASSWORD, keep_header=False)
-    page = client.get("/admin/campaigns")
+    page = client.get("/admin/campaigns/new")
     token = csrf_token_from_html(page.text)
 
     response = client.post(

@@ -15,7 +15,7 @@
       <h1>Admin overview</h1>
       <p class="app-hero-description">Everything that needs your attention, all in one place.</p>
     </div>
-    <a class="btn btn-primary admin-overview-cta" href="{{ url_for('admin_campaigns_view') }}#campaignHeading">
+    <a class="btn btn-primary admin-overview-cta" href="{{ url_for('admin_new_campaign_view') }}">
       <span class="admin-overview-cta-icon" aria-hidden="true">
         <svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
           <path d="M8 3.25v9.5M3.25 8h9.5"/>
@@ -194,7 +194,6 @@
           </div>
 
           <div class="admin-campaign-actions mt-auto">
-            <a class="btn btn-primary" href="{{ url_for('admin_campaigns_view') }}#campaignHeading">New campaign</a>
             <a class="btn btn-outline-primary" href="{{ url_for('admin_campaigns_view') }}">Manage campaigns</a>
           </div>
         </div>
