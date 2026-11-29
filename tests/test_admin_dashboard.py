@@ -248,6 +248,9 @@ def _isolate_admin_context(
         "app.routers.admin_home.boards.browse_published", lambda: list(published)
     )
     monkeypatch.setattr(
+        "app.routers.admin_home.boards.list_published", lambda: list(published)
+    )
+    monkeypatch.setattr(
         "app.routers.admin_home.boards.count_published", lambda: len(published)
     )
     monkeypatch.setattr(

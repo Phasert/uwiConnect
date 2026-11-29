@@ -5,9 +5,28 @@ from fastapi.responses import HTMLResponse, RedirectResponse
 
 from app.dependencies.auth import AlumniDep
 from app.services import boards
+from app.services.board_auth import get_user
 from app.utilities.flash import flash
 
 from . import router, templates
+
+
+def _moderator_names(listings) -> dict[int, str]:
+    names = {}
+    user_ids = (
+        {listing.get("warned_by") for listing in listings}
+        | {listing.get("removed_by") for listing in listings}
+    )
+    for user_id in user_ids:
+        if user_id is None or user_id in names:
+            continue
+        user = get_user(user_id)
+        names[user_id] = (
+            (user.get("display_name") or user.get("email"))
+            if user
+            else f"Admin #{user_id}"
+        )
+    return names
 
 
 def _submission_form_response(
@@ -117,6 +136,7 @@ async def user_dashboard_view(
             "q": q,
             "kind": kind,
             "listing_status": listing_status,
+            "moderators": _moderator_names(listings),
         },
     )
 

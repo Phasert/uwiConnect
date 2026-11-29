@@ -127,6 +127,28 @@ def _ensure_listing_deletion_reason_column() -> None:
             )
 
 
+def _ensure_listing_moderation_columns() -> None:
+    inspector = inspect(engine)
+    if "listing" not in inspector.get_table_names():
+        return
+    columns = {column["name"] for column in inspector.get_columns("listing")}
+    text_columns = (
+        "warning_message",
+        "warned_at",
+        "removal_reason",
+        "removed_at",
+        "removal_event_id",
+    )
+    integer_columns = ("warned_by", "removed_by")
+    with engine.begin() as conn:
+        for column in text_columns:
+            if column not in columns:
+                conn.execute(text(f"ALTER TABLE listing ADD COLUMN {column} VARCHAR"))
+        for column in integer_columns:
+            if column not in columns:
+                conn.execute(text(f"ALTER TABLE listing ADD COLUMN {column} INTEGER"))
+
+
 def _ensure_listing_detail_columns() -> None:
     inspector = inspect(engine)
     if "listing" not in inspector.get_table_names():
@@ -188,6 +210,7 @@ def create_db_and_tables() -> None:
     _ensure_listing_rejection_reason_column()
     _ensure_listing_deletion_requested_column()
     _ensure_listing_deletion_reason_column()
+    _ensure_listing_moderation_columns()
     _ensure_listing_detail_columns()
     _ensure_user_account_columns()
 
