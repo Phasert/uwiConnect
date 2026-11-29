@@ -80,7 +80,7 @@ def test_alumni_can_navigate_between_dashboard_and_boards(client):
     dashboard = client.get("/app/dashboard")
     assert dashboard.status_code == 200
     assert re.search(
-        r'<a class="app-nav-link is-active" href="[^"]*/app/dashboard">My submissions</a>',
+        r'<a class="app-nav-link is-active" aria-current="page" href="[^"]*/app/dashboard">My submissions</a>',
         dashboard.text,
     )
     assert re.search(
@@ -89,12 +89,14 @@ def test_alumni_can_navigate_between_dashboard_and_boards(client):
     main = re.search(r'<main class="app-main">(.*?)</main>', dashboard.text, re.DOTALL)
     assert main is not None
     assert "Browse boards" not in main.group(1)
-    assert 'href="http://testserver/app/dashboard/submit">Create submission</a>' in main.group(1)
+    hero = re.search(r'<header class="app-page-hero">(.*?)</header>', dashboard.text, re.DOTALL)
+    assert hero is not None
+    assert 'href="http://testserver/app/dashboard/submit">Create submission</a>' in hero.group(1)
 
     boards = client.get("/app")
     assert boards.status_code == 200
     assert re.search(
-        r'<a class="app-nav-link is-active" href="[^"]*/app">Browse boards</a>',
+        r'<a class="app-nav-link is-active" aria-current="page" href="[^"]*/app">Browse boards</a>',
         boards.text,
     )
     assert re.search(r'href="[^"]*/app/dashboard">My submissions</a>', boards.text)

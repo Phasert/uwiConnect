@@ -4,7 +4,7 @@
 <div class="app-shell">
   <header class="app-topbar">
     <nav class="navbar navbar-expand-md app-navbar" aria-label="App">
-      <div class="container-xxl app-topbar-inner">
+      <div class="app-content-width app-topbar-inner">
         <a class="navbar-brand brand-wordmark" href="{{ url_for('index_view') }}">UWI Connect</a>
         <button class="navbar-toggler app-topbar-toggler" type="button" data-bs-toggle="collapse"
                 data-bs-target="#appNavLinks" aria-controls="appNavLinks" aria-expanded="false"
@@ -14,8 +14,8 @@
         <div class="collapse navbar-collapse app-topnav-collapse" id="appNavLinks">
           <div class="app-topnav">
             {% if user.role == 'alumni' %}
-            <a class="app-nav-link{{ ' is-active' if request.url.path == '/app' }}" href="{{ url_for('user_home_view') }}">Browse boards</a>
-            <a class="app-nav-link{{ ' is-active' if request.url.path.startswith('/app/dashboard') }}" href="{{ url_for('user_dashboard_view') }}">My submissions</a>
+            <a class="app-nav-link{{ ' is-active' if request.url.path == '/app' }}"{% if request.url.path == '/app' %} aria-current="page"{% endif %} href="{{ url_for('user_home_view') }}">Browse boards</a>
+            <a class="app-nav-link{{ ' is-active' if request.url.path.startswith('/app/dashboard') }}"{% if request.url.path.startswith('/app/dashboard') %} aria-current="page"{% endif %} href="{{ url_for('user_dashboard_view') }}">My submissions</a>
             {% endif %}
             {% if user.role == 'admin' %}
             <a class="app-nav-link{{ ' is-active' if request.url.path.startswith('/admin') }}" href="{{ url_for('admin_home_view') }}">Admin</a>
@@ -31,6 +31,7 @@
       </div>
     </nav>
   </header>
+  {% block page_hero %}{% endblock %}
   <main class="app-main">
     {% for message in get_flashed_messages(request) %}
     <div class="alert alert-{{ message.type }}{% if review_page %} alert-dismissible{% endif %}" role="alert">

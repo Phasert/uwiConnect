@@ -7,13 +7,13 @@
 <link href="{{ url_for('static', path='css/admin-dashboard.css') }}" rel="stylesheet">
 {% endblock %}
 
-{% block subpage_content %}
-<div class="admin-dashboard admin-overview" role="region" aria-label="Admin dashboard">
-  <header class="admin-overview-header mb-4">
-    <div class="admin-overview-header-copy">
+{% block page_hero %}
+<header class="app-page-hero">
+  <div class="app-content-width app-hero-compact">
+    <div class="admin-overview-hero-copy">
       <p class="admin-overview-kicker">Alumni administration</p>
-      <h1 class="admin-overview-title">Admin overview</h1>
-      <p class="admin-overview-subtitle">Everything that needs your attention, all in one place.</p>
+      <h1>Admin overview</h1>
+      <p class="app-hero-description">Everything that needs your attention, all in one place.</p>
     </div>
     <a class="btn btn-primary admin-overview-cta" href="{{ url_for('admin_campaigns_view') }}#campaignHeading">
       <span class="admin-overview-cta-icon" aria-hidden="true">
@@ -23,8 +23,12 @@
       </span>
       New campaign
     </a>
-  </header>
+  </div>
+</header>
+{% endblock %}
 
+{% block subpage_content %}
+<div class="admin-dashboard admin-overview" role="region" aria-label="Admin dashboard">
   <section aria-labelledby="overviewSummaryHeading" class="mb-4">
     <h2 id="overviewSummaryHeading" class="visually-hidden">Summary</h2>
     <div class="row g-3 admin-summary-grid">

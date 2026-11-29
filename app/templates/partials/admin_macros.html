@@ -1,9 +1,13 @@
-{% macro admin_page_header(title, description) %}
-<div class="admin-page-header mb-4">
-  <a class="admin-back-link" href="{{ url_for('admin_home_view') }}">← Back to admin dashboard</a>
-  <h1>{{ title | e }}</h1>
-  <p class="admin-page-description mb-0">{{ description | e }}</p>
-</div>
+{% macro admin_page_header(title, description, heading_id=none) %}
+<header class="app-page-hero">
+  <div class="app-content-width app-hero-compact">
+    <div>
+      <a class="btn btn-outline-light btn-sm mb-3" href="{{ url_for('admin_home_view') }}">← Back to admin dashboard</a>
+      <h1{% if heading_id %} id="{{ heading_id }}" tabindex="-1"{% endif %}>{{ title | e }}</h1>
+      <p class="app-hero-description">{{ description | e }}</p>
+    </div>
+  </div>
+</header>
 {% endmacro %}
 
 {% macro listing_kind_label(kind) -%}
