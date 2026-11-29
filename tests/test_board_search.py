@@ -237,7 +237,7 @@ def test_browse_boards_link_uses_server_rendered_page():
     assert page.status_code == 200
     assert "<title>Browse boards · UWI Connect</title>" in page.text
     assert re.search(
-        r'<a class="app-nav-link is-active" href="[^"]*/app">Browse boards</a>',
+        r'<a class="app-nav-link is-active" aria-current="page" href="[^"]*/app">Browse boards</a>',
         page.text,
     )
     assert page.text.count(">Browse boards</a>") == 1

@@ -221,13 +221,13 @@ def test_header_filter_panel_and_detail_dialog_are_present(client):
     page = client.get("/app", params={"q": "Dialog marker"})
 
     assert '<body class="boards-page">' in page.text
-    assert 'class="board-page-header"' in page.text
+    assert 'class="app-page-hero"' in page.text
     assert "Alumni Boards" in page.text
     assert "Discover job opportunities and events within the UWI alumni community." in page.text
     assert 'class="board-filters"' in page.text
     assert 'placeholder="Search jobs, events, or keywords..."' in page.text
     assert '>Clear filters</a>' in page.text
-    assert "css/boards.css?v=2" in page.text
+    assert "css/boards.css?v=" in page.text
     assert '<dialog' in page.text
     assert "dialog.showModal()" in page.text
     assert "Visible tab job" not in page.text

@@ -6,7 +6,7 @@
 {% block title %}Browse boards · UWI Connect{% endblock %}
 
 {% block external_css %}
-<link href="{{ url_for('static', path='css/boards.css') }}?v=2" rel="stylesheet">
+<link href="{{ url_for('static', path='css/boards.css') }}?v=3" rel="stylesheet">
 {% endblock %}
 
 {% macro friendly_date(value) -%}
@@ -43,21 +43,23 @@
   {%- endif -%}
 {%- endmacro %}
 
+{% block page_hero %}
+<header class="app-page-hero">
+  <div class="app-content-width board-header-inner">
+    <p class="board-eyebrow">Opportunities for graduates</p>
+    <h1>Alumni Boards</h1>
+    <p class="app-hero-description">Discover job opportunities and events within the UWI alumni community.</p>
+  </div>
+</header>
+{% endblock %}
+
 {% block subpage_content %}
 {% set cards = listings|default([]) %}
 {% set visible_total = total_results|default(cards|length) %}
 {% set visible_all = all_count|default(visible_total) %}
 {% set visible_jobs = job_count|default(cards|selectattr('kind', 'equalto', 'job')|list|length) %}
 {% set visible_events = event_count|default(cards|selectattr('kind', 'equalto', 'event')|list|length) %}
-<header class="board-page-header">
-  <div class="board-container board-header-inner">
-    <p class="board-eyebrow">Opportunities for graduates</p>
-    <h1>Alumni Boards</h1>
-    <p class="board-header-text">Discover job opportunities and events within the UWI alumni community.</p>
-  </div>
-</header>
-
-<div class="board-container board-content">
+<div class="app-content-width board-content">
   <form class="board-filters" action="{{ url_for('user_home_view') }}" method="get">
     <div class="board-filter board-filter-search">
       <label class="visually-hidden" for="boardSearch">Search listings</label>
