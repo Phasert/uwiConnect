@@ -171,7 +171,6 @@ data-listing="{{ {
       ('event_date', 'Event date'),
       ('event_time', 'Event time'),
       ('registration_information', 'Registration'),
-      ('rejection_reason', 'Rejection reason'),
       ('warning_message', 'Warning'),
       ('warned_at', 'Warning sent at'),
       ('removed_at', 'Removed at'),
@@ -190,6 +189,10 @@ data-listing="{{ {
       </dd>
       {% endif %}
     {% endfor %}
+    {% if listing.status == 'rejected' %}
+    <dt class="col-sm-4">Rejection reason</dt>
+    <dd class="col-sm-8 submission-description-text">{{ listing.rejection_reason | e if listing.rejection_reason else 'No reason provided.' }}</dd>
+    {% endif %}
     {% if listing.removed_by %}
     <dt class="col-sm-4">Removed by</dt>
     <dd class="col-sm-8">{{ moderators.get(listing.removed_by, 'Admin #' ~ listing.removed_by) | e }}</dd>

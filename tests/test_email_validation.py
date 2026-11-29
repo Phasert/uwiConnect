@@ -256,7 +256,7 @@ def test_login_accepts_different_email_capitalization() -> None:
     )
 
     assert response.status_code == 200
-    assert response.json()["user"]["email"] == "case.login@uwi.edu"
+    assert response.json()["user"]["email"] == "case.login@my.uwi.edu"
     assert "password" not in response.json()["user"]
     assert "password_hash" not in response.json()["user"]
 

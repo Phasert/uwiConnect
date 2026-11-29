@@ -218,7 +218,10 @@ def test_published_listing_views_escape_listing_content():
         listings=[job, event], q=payload, kind="", user={"role": "alumni"}
     )
     landing = env.get_template("landing.html").render(
-        featured_jobs=[job], featured_events=[event], user_logged_in=False
+        featured_jobs=[job],
+        featured_events=[event],
+        user_logged_in=False,
+        featured_access=True,
     )
     for html in (board, landing):
         assert "<img src=x onerror=alert(1)>" not in html
