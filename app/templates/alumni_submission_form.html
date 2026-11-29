@@ -123,6 +123,20 @@
         </div>
       </fieldset>
 
+      <section class="border rounded p-3 mb-3" aria-labelledby="submissionTermsHeading">
+        <h2 id="submissionTermsHeading" class="h6">Submission terms</h2>
+        <p class="small mb-3">
+          Only submit content appropriate for the UWI alumni community. Inappropriate, discriminatory, misleading or spam content may result in your listing being rejected and a warning being issued. Serious or repeated violations may lead to account deletion after admin review.
+        </p>
+        <div class="form-check">
+          <input class="form-check-input{% if form_error and 'terms' in form_error %} is-invalid{% endif %}" type="checkbox" id="submissionTerms" name="terms_agreed" value="yes"{% if form_data.get('terms_agreed') %} checked{% endif %} required />
+          <label class="form-check-label" for="submissionTerms">I have read and agree to the submission terms.</label>
+          {% if form_error and 'terms' in form_error %}
+          <div class="invalid-feedback d-block" id="submissionTermsError">You must agree to the submission terms before submitting.</div>
+          {% endif %}
+        </div>
+      </section>
+
       <div class="d-flex flex-wrap gap-2 mt-4">
         <button type="submit" class="btn btn-primary" id="submitListingButton">Submit for review</button>
         <a class="btn btn-outline-secondary" href="{{ url_for('user_dashboard_view') }}">Cancel</a>

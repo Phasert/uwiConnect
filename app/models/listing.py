@@ -10,6 +10,7 @@ class Listing(SQLModel, table=True):
     status: str
     rejection_reason: str | None = None
     deletion_requested: bool = False
+    deletion_reason: str | None = None
     company_name: str | None = None
     location: str | None = None
     application_instructions: str | None = None

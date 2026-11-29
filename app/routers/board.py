@@ -1,4 +1,4 @@
-"""UWI Connect scenario JSON API (OpenAPI /docs)."""
+"""UWI Connect scenario JSON API."""
 
 from __future__ import annotations
 
@@ -73,6 +73,11 @@ class ListingEditBody(ListingBody):
 
 class RejectionBody(BaseModel):
     rejection_reason: str | None = None
+
+
+class DeletionRequestBody(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    reason: str | None = None
 
 
 class CampaignBody(BaseModel):
@@ -281,9 +286,12 @@ def request_revision(
 def request_deletion(
     listing_id: int,
     user: AuthDep,
+    body: DeletionRequestBody | None = None,
     _csrf: None = Depends(get_csrf_protection),
 ) -> dict[str, Any]:
-    result = boards.request_deletion(user.id, listing_id)
+    result = boards.request_deletion(
+        user.id, listing_id, reason=body.reason if body else None
+    )
     if not result.get("ok"):
         raise HTTPException(status_code=400, detail=result.get("error"))
     return result

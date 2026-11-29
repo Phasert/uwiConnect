@@ -128,9 +128,11 @@ async def submit_listing_action(
         "event_date",
         "event_time",
         "registration_information",
+        "terms_agreed",
     )
     values = {name: str(form.get(name, "") or "") for name in field_names}
     kind = values["kind"]
+    terms_agreed = values["terms_agreed"] == "yes"
 
     if kind == "event":
         detail_names = (
@@ -157,6 +159,7 @@ async def submit_listing_action(
         kind=kind,
         title=values["title"],
         body=values["body"],
+        terms_agreed=terms_agreed,
         **details,
     )
     if not result.get("ok"):

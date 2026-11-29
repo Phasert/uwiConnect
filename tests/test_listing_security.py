@@ -113,6 +113,7 @@ def test_logged_in_user_cannot_impersonate_another_listing_owner():
     )
     deletion = client.post(
         f"/api/boards/listings/{listing['id']}/deletion-request",
+        json={"reason": "Forged owner attempt"},
         headers=forged_headers,
     )
     revision = client.post(

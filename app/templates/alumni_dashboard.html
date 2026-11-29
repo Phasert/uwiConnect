@@ -367,7 +367,8 @@ data-listing="{{ {
     'listing has a pending deletion request': 'This listing has a deletion request awaiting review.',
     'listing has a pending revision request': 'This listing has a revision request awaiting review.',
     'revision already requested': 'A revision request is already awaiting review.',
-    'deletion already requested': 'A deletion request is already awaiting review.'
+    'deletion already requested': 'A deletion request is already awaiting review.',
+    'deletion reason is required': 'Please provide a reason for requesting deletion.'
   };
 
   function clearFieldError(input) {
@@ -439,7 +440,7 @@ data-listing="{{ {
     return 'Unable to complete this action. Please try again.';
   }
 
-  async function sendAction(url, options, successMessage, fallback, editing = false) {
+  async function sendAction(url, options, successMessage, fallback, editing = false, onError = null) {
     const showError = editing ? showEditError : text => showMessage(text, 'danger');
     let response;
     try {
@@ -455,7 +456,11 @@ data-listing="{{ {
       return true;
     }
     const error = await errorMessage(response, fallback, editing);
-    if (error) showError(error);
+    if (onError) {
+      onError(error || fallback);
+    } else if (error) {
+      showError(error);
+    }
     return false;
   }
 
@@ -565,19 +570,33 @@ data-listing="{{ {
 
   document.querySelectorAll('[data-delete-id]').forEach(function (button) {
     button.addEventListener('click', async function () {
-      if (!await confirmAction(
+      const url = '/api/boards/listings/' + button.dataset.deleteId + '/deletion-request';
+      const fallback = 'Could not request deletion. The listing service may be unavailable.';
+      await confirmAction(
         'Request listing deletion?',
         'An admin must approve the request before the listing is removed.',
-        'Request deletion'
-      )) {
-        return;
-      }
-      const url = '/api/boards/listings/' + button.dataset.deleteId + '/deletion-request';
-      await sendAction(
-        url,
-        { method: 'POST', headers: actionHeaders() },
-        'Deletion request sent. The listing stays visible until an admin approves it.',
-        'Could not request deletion. The listing service may be unavailable.'
+        'Request deletion',
+        {
+          reason: true,
+          reasonLabel: 'Why are you requesting deletion?',
+          reasonError: 'Please provide a reason for requesting deletion.',
+          onConfirm: async function (reason) {
+            let failure = '';
+            const ok = await sendAction(
+              url,
+              {
+                method: 'POST',
+                headers: jsonHeaders(),
+                body: JSON.stringify({ reason: reason })
+              },
+              'Deletion request sent. The listing stays visible until an admin approves it.',
+              fallback,
+              false,
+              function (error) { failure = error; }
+            );
+            return ok ? { ok: true } : { ok: false, error: failure || fallback };
+          }
+        }
       );
     });
   });
