@@ -82,6 +82,13 @@
                   {{ moderation_detail('Category', listing.category) }}
                   {{ moderation_detail('Faculty', listing.faculty) }}
                   {{ moderation_detail('Department', listing.department) }}
+                  {% if listing.kind == 'job' %}
+                    {% set audience = 'No bell notification' %}
+                    {% if listing.faculty %}
+                      {% set audience = listing.faculty ~ (' / ' ~ listing.department if listing.department else '') %}
+                    {% endif %}
+                    {{ moderation_detail('Bell audience', audience) }}
+                  {% endif %}
                   {{ moderation_detail('Application deadline', listing.application_deadline) }}
                   {{ moderation_detail('How to apply', listing.application_instructions) }}
                   {{ moderation_detail('Event date', listing.event_date) }}

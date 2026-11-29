@@ -80,7 +80,7 @@ def _submit_listing(client, kind, title, **extra):
                 "company_name": "Campus Employer",
                 "application_instructions": "Apply through the portal",
                 "faculty": "Science and Technology",
-                "department": "Computing",
+                "department": "Computing and Information Technology",
                 "application_deadline": "2099-07-01",
                 "category": "Engineering",
             }

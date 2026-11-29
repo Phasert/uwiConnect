@@ -72,9 +72,11 @@ python manage.py send-test-email --to recipient@example.com
 Verification tokens are stored as hashes and expire after 30 minutes. The
 verification table is added by the existing non-destructive schema initializer.
 Unverified accounts cannot log in or use existing authenticated sessions.
-The login page offers a verification-email resend; API clients can POST
-`{"email": "user@uwi.edu"}` to `/api/auth/resend-verification` with the CSRF
-token described below. Responses do not disclose whether an account exists.
+The sign-in page does not offer a resend form; requests can still be made by
+POSTing `{"email": "user@uwi.edu"}` to `/api/auth/resend-verification` with
+the CSRF token described below, or by posting `email` and `csrf_token` to the
+existing native `/resend-verification` action. Responses do not disclose
+whether an account exists.
 Resend requests are limited to one per recipient per ten minutes across
 instances sharing the database, and five per client address per ten minutes in
 each process. A link issued in the last ten minutes is not replaced. Earlier

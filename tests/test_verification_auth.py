@@ -60,6 +60,27 @@ def token_from_email(body):
     return parse_qs(urlsplit(url).query)["token"][0]
 
 
+def test_sign_in_page_has_no_resend_verification_form(verification_client):
+    response = verification_client.get("/login")
+    assert response.status_code == 200
+    html = response.text
+    for marker in (
+        "Resend verification email",
+        'id="resendEmail"',
+        'action="/resend-verification"',
+        ">Resend verification</button>",
+    ):
+        assert marker not in html
+    for marker in (
+        'id="username"',
+        'id="password"',
+        ">Sign in</button>",
+        "Create an account",
+        "← UWI Connect",
+    ):
+        assert marker in html
+
+
 @pytest.mark.parametrize("verified", [False, True])
 def test_web_and_api_login_require_verified_email(
     verification_client, test_session, verified

@@ -2,7 +2,7 @@
 {% block title %}UWI Connect · Alumni Opportunities and Events{% endblock %}
 
 {% block content %}
-<div class="landing">
+<div class="landing" id="top">
   <header class="landing-nav">
     <nav class="navbar navbar-expand-md landing-navbar" aria-label="Main navigation">
       <div class="container-xxl">
@@ -152,91 +152,49 @@
       </div>
     </section>
 
-    <section class="landing-section" id="featured" aria-labelledby="featuredHeading">
+    <section class="landing-section" id="explore-board" aria-labelledby="exploreHeading">
       <div class="container-xxl">
-        <div class="d-flex flex-wrap justify-content-between align-items-end gap-3">
-          <div>
-            <h2 id="featuredHeading" class="landing-section-title">Featured opportunities</h2>
-            <p class="landing-section-intro mb-0">A snapshot of currently published jobs and events.</p>
+        <h2 id="exploreHeading" class="landing-section-title">Explore the board</h2>
+        <p class="landing-section-intro">A preview of how jobs and events appear on UWI Connect.</p>
+        <div class="row g-3 mt-1">
+          {% for card in sample_board_cards %}
+          <div class="col-12 col-md-6">
+            <article class="card h-100">
+              <div class="card-body d-flex flex-column">
+                <div class="d-flex flex-wrap align-items-start justify-content-between gap-2 mb-2">
+                  <h3 class="h5 mb-0">{{ card.title }}</h3>
+                  <div class="d-flex flex-wrap gap-1">
+                    <span class="badge {% if card.kind == 'Event' %}bg-info text-dark{% else %}bg-primary{% endif %}">{{ card.kind }}</span>
+                    <span class="badge bg-secondary">Example</span>
+                  </div>
+                </div>
+                <ul class="list-unstyled small mb-3">
+                  {% if card.organisation %}
+                  <li class="mb-1"><span class="text-body-secondary">Organisation:</span> {{ card.organisation }}</li>
+                  {% endif %}
+                  <li class="mb-1"><span class="text-body-secondary">Location:</span> {{ card.location }}</li>
+                </ul>
+                <p class="card-text mb-0">{{ card.description }}</p>
+              </div>
+            </article>
           </div>
+          {% endfor %}
+        </div>
+        <p class="landing-section-intro mt-3">These examples are for illustration only and are not real opportunities.</p>
+        <div class="d-flex flex-wrap align-items-center gap-3 mt-3">
           {% if featured_access %}
-          <div class="landing-featured-links">
-            <a class="btn btn-sm btn-outline-primary" href="{{ url_for('user_home_view') }}?kind=job">All jobs</a>
-            <a class="btn btn-sm btn-outline-primary" href="{{ url_for('user_home_view') }}?kind=event">All events</a>
-          </div>
+          <a class="btn-landing btn-landing-primary" href="{{ url_for('user_home_view') }}">Browse boards</a>
+          {% elif user_logged_in %}
+          <a class="btn-landing btn-landing-ghost btn-landing-ghost-light" href="{{ app_home }}">Go to dashboard</a>
+          {% else %}
+          <p class="landing-section-intro mb-0">Sign in to browse current jobs and events</p>
+          <a class="btn-landing btn-landing-primary" href="{{ url_for('login_view') }}">Sign in</a>
+          <a class="btn-landing btn-landing-ghost btn-landing-ghost-light" href="{{ url_for('register_view') }}">Join UWI Connect</a>
           {% endif %}
         </div>
-        {% if featured_access %}
-        <div class="row g-4 mt-1">
-          <div class="col-12 col-lg-6">
-            <h3 class="h5 mb-3">Latest jobs</h3>
-            {% if featured_jobs %}
-            {% for listing in featured_jobs %}
-            <article class="landing-feature-card">
-              <div class="d-flex flex-wrap justify-content-between align-items-start gap-2">
-                <span class="landing-badge">Job</span>
-                {% if listing.category %}<span class="small text-body-secondary">{{ listing.category|e }}</span>{% endif %}
-              </div>
-              <h4 class="h6 mt-2 mb-1">{{ listing.title|e }}</h4>
-              <p class="small text-body-secondary mb-2">
-                {% if listing.company_name %}{{ listing.company_name|e }}{% endif %}
-                {% if listing.company_name and listing.location %} · {% endif %}
-                {% if listing.location %}{{ listing.location|e }}{% endif %}
-                {% if listing.application_deadline %} · Apply by {{ listing.application_deadline|e }}{% endif %}
-              </p>
-              <a class="landing-card-link" href="{{ url_for('user_home_view') }}?kind=job">Browse all jobs</a>
-            </article>
-            {% endfor %}
-            {% else %}
-            <p class="landing-empty">No featured job opportunities are available right now. Check back soon.</p>
-            {% endif %}
-          </div>
-          <div class="col-12 col-lg-6">
-            <h3 class="h5 mb-3">Upcoming events</h3>
-            {% if featured_events %}
-            {% for listing in featured_events %}
-            <article class="landing-feature-card">
-              <div class="d-flex flex-wrap justify-content-between align-items-start gap-2">
-                <span class="landing-badge landing-badge-event">Event</span>
-                {% if listing.category %}<span class="small text-body-secondary">{{ listing.category|e }}</span>{% endif %}
-              </div>
-              <h4 class="h6 mt-2 mb-1">{{ listing.title|e }}</h4>
-              <p class="small text-body-secondary mb-2">
-                {% if listing.event_date %}{{ listing.event_date|e }}{% endif %}
-                {% if listing.event_time %} at {{ listing.event_time|e }}{% endif %}
-                {% if listing.location %} · {{ listing.location|e }}{% endif %}
-              </p>
-              <a class="landing-card-link" href="{{ url_for('user_home_view') }}?kind=event">Browse all events</a>
-            </article>
-            {% endfor %}
-            {% else %}
-            <p class="landing-empty">No featured events are available right now. Check back soon.</p>
-            {% endif %}
-          </div>
-        </div>
-        {% else %}
-        <div class="row g-4 mt-1">
-          <div class="col-12 col-lg-6">
-            <h3 class="h5 mb-3">Latest jobs</h3>
-            <div class="landing-feature-card">
-              <p class="small text-body-secondary mb-0">Job opportunities are shared with verified alumni. Sign in or register to explore current openings.</p>
-            </div>
-          </div>
-          <div class="col-12 col-lg-6">
-            <h3 class="h5 mb-3">Upcoming events</h3>
-            <div class="landing-feature-card">
-              <p class="small text-body-secondary mb-0">Alumni events are shared with verified alumni. Sign in or register to see what is coming up.</p>
-            </div>
-          </div>
-        </div>
-        <p class="landing-section-intro mt-3">Sign in or register to explore jobs and events shared with the UWI alumni community.</p>
-        <div class="landing-cta landing-cta-wide mt-3">
-          <a class="btn-landing btn-landing-primary" href="{{ url_for('login_view') }}">Sign in</a>
-          <a class="btn-landing btn-landing-register" href="{{ url_for('register_view') }}">Register</a>
-        </div>
-        {% endif %}
       </div>
     </section>
+
   </main>
 
   <footer class="landing-foot">
@@ -245,11 +203,7 @@
         <span class="brand-wordmark landing-foot-brand">UWI Connect</span>
         <p class="mb-0 small">An independent alumni platform for the UWI community. Not an official UWI service.</p>
       </div>
-      <ul class="landing-foot-links list-unstyled d-flex flex-wrap gap-3 mb-0 small">
-        <li><a href="{{ url_for('index_view') }}">Home</a></li>
-        <li><a href="{{ url_for('login_view') }}">Sign in</a></li>
-        <li><a href="{{ url_for('register_view') }}">Register</a></li>
-      </ul>
+      <a href="#top">Back to top</a>
     </div>
   </footer>
 </div>

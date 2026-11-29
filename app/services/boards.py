@@ -20,6 +20,7 @@ from app.services.observer import (
     NotificationRecipient,
     notification_publisher,
 )
+from app.services.qualification_options import DEPARTMENTS
 
 TRINIDAD_TIMEZONE = timezone(timedelta(hours=-4))
 
@@ -133,8 +134,10 @@ def _validate_listing_data(data: dict[str, Any]) -> str | None:
         for field in ("company_name", "location", "application_instructions"):
             if not data.get(field):
                 return f"{field} is required for job listings"
-        if not data.get("faculty") and not data.get("department"):
-            return "faculty or department is required for job listings"
+        if data.get("department") and data["department"] not in DEPARTMENTS.get(
+            data.get("faculty"), ()
+        ):
+            return "department must belong to the selected faculty"
         deadline = data.get("application_deadline")
         if deadline:
             try:
