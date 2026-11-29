@@ -181,7 +181,7 @@ def test_deletion_reason_is_required_private_and_shown_to_admin():
 
     _login("admin@uwi.edu", "admin-dev")
     page = client.get("/admin/deletions")
-    assert "Reason:" in page.text
+    assert ">Reason</dt>" in page.text
     assert "Role was filled &lt;script&gt;alert(1)&lt;/script&gt;" in page.text
     assert "<script>alert(1)</script>" not in page.text
 

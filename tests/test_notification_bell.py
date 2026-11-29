@@ -54,6 +54,7 @@ def test_bell_is_rendered_on_every_admin_page():
         ("/admin/revisions", 'id="revisions"'),
         ("/admin/deletions", 'id="deletions"'),
         ("/admin/campaigns", 'id="campaigns"'),
+        ("/admin/campaigns/new", 'id="campaignForm"'),
     )
     for path, marker in pages:
         page = client.get(path)

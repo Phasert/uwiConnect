@@ -22,6 +22,7 @@ ADMIN_PAGES = (
     "/admin/revisions",
     "/admin/deletions",
     "/admin/campaigns",
+    "/admin/campaigns/new",
 )
 ADMIN_SUBPAGES = ADMIN_PAGES[1:]
 
@@ -316,8 +317,11 @@ def test_overview_links_resolve_to_authenticated_pages(admin_client):
 
     assert "New campaign" in page.text
     assert "Manage campaigns" in page.text
-    assert 'href="http://testserver/admin/campaigns#campaignHeading"' in page.text
+    assert 'href="http://testserver/admin/campaigns/new"' in page.text
     assert 'href="http://testserver/admin/campaigns"' in page.text
+    assert "#campaignHeading" not in page.text
+    for path in ("/admin/campaigns/new", "/admin/campaigns"):
+        assert admin_client.get(path).status_code == 200
 
     for description in (
         "Job and event submissions awaiting moderation",
@@ -530,7 +534,8 @@ def test_each_subpage_renders_only_relevant_management_content(
         "/admin/moderation": 'name="rejection_reason"',
         "/admin/revisions": "Approve revision for #7003",
         "/admin/deletions": 'data-confirm-delete="true"',
-        "/admin/campaigns": 'name="subject"',
+        "/admin/campaigns/new": 'name="subject"',
+        "/admin/campaigns": "campaign-card",
     }
     for path, marker in expected.items():
         html = admin_client.get(path).text
@@ -551,6 +556,14 @@ def test_each_subpage_renders_only_relevant_management_content(
     campaigns_html = admin_client.get("/admin/campaigns").text
     assert "data-schedule-form" in campaigns_html
     assert "data-schedule-form" not in admin_client.get("/admin/revisions").text
+    assert 'name="subject"' not in campaigns_html
+    assert 'id="campaignForm"' not in campaigns_html
+    assert "Back to admin overview" in campaigns_html
+
+    creation_html = admin_client.get("/admin/campaigns/new").text
+    assert "campaign-card" not in creation_html
+    assert 'href="http://testserver/admin/campaigns"' in creation_html
+    assert "Back to admin overview" in creation_html
 
 
 def test_empty_states_render(admin_client, monkeypatch):
@@ -795,13 +808,92 @@ def test_campaign_draft_created_and_listed(admin_client):
     )
 
     assert response.status_code == 303
-    assert "/admin/campaigns" in response.headers["location"]
-    page = admin_client.get("/admin/campaigns")
+    assert "/admin/campaigns?" in response.headers["location"]
+    assert "created=" in response.headers["location"]
+    page = admin_client.get(response.headers["location"])
+    assert "Campaign draft created: Scholarship update (campaign #" in page.text
     assert "Scholarship update" in page.text
     assert "Applications are open." in page.text
     assert "Draft" in page.text
     assert "Send now" in page.text
     assert "Schedule" in page.text
+    assert "campaign-card border-primary" in page.text
+    assert ">New</span>" in page.text
+
+
+def test_new_campaign_page_has_form_without_existing_campaigns(admin_client):
+    _create_campaign(admin_client, "Creation page isolation", "Should not appear")
+
+    page = admin_client.get("/admin/campaigns/new")
+
+    assert page.status_code == 200
+    assert 'id="campaignForm"' in page.text
+    assert 'name="subject"' in page.text
+    assert 'name="body"' in page.text
+    assert 'name="audience_type"' in page.text
+    assert "Create draft" in page.text
+    assert 'href="http://testserver/admin/campaigns"' in page.text
+    assert "Back to admin overview" in page.text
+    assert "Should not appear" not in page.text
+    assert "campaign-card" not in page.text
+    assert 'name="q"' not in page.text
+
+
+def test_manage_campaigns_page_has_cards_without_creation_form(admin_client):
+    campaign = _create_campaign(admin_client, "Managed campaign card", "Card body")
+
+    page = admin_client.get("/admin/campaigns")
+
+    assert page.status_code == 200
+    assert 'class="board-grid"' in page.text
+    assert "board-card-layout" in page.text
+    assert f'id="campaign-{campaign["id"]}"' in page.text
+    assert "Card body" in page.text
+    assert "View full message" in page.text
+    assert 'href="http://testserver/admin/campaigns/new"' in page.text
+    assert "Back to admin overview" in page.text
+    assert 'name="subject"' not in page.text
+    assert 'id="campaignForm"' not in page.text
+
+
+def test_campaign_message_preview_is_bounded_with_full_message_available(admin_client):
+    body = "Short preview. " + ("LongBody" * 40)
+    _create_campaign(admin_client, "Long campaign message", body)
+
+    page = admin_client.get("/admin/campaigns").text
+    preview = re.search(r'<p class="board-card-preview">(.*?)</p>', page, re.DOTALL)
+
+    assert preview is not None
+    assert len(preview.group(1)) < len(body)
+    assert body in page
+    assert '<details class="campaign-message-details">' in page
+
+
+def test_validation_error_keeps_entered_audience_and_message(admin_client, monkeypatch):
+    monkeypatch.setattr(
+        campaigns,
+        "audience_options",
+        lambda: {"faculty": ["Science & Technology"], "department": ["Computing"]},
+    )
+
+    response = admin_client.post(
+        "/admin/campaigns",
+        data={
+            "subject": "Preserved title",
+            "body": "Preserved body",
+            "audience_type": "faculty",
+            "faculty": "Science & Technology",
+            "department": "Computing",
+        },
+        follow_redirects=False,
+    )
+
+    assert response.status_code == 400
+    assert "Choose only the value for the selected audience." in response.text
+    assert 'value="Preserved title"' in response.text
+    assert "Preserved body" in response.text
+    assert '<option value="faculty" selected' in response.text
+    assert 'value="Science &amp; Technology" selected' in response.text
 
 
 def test_campaign_content_is_escaped_in_admin_list(admin_client):
@@ -816,6 +908,9 @@ def test_campaign_content_is_escaped_in_admin_list(admin_client):
     assert "&lt;script&gt;alert(&#39;campaign&#39;)&lt;/script&gt;" in page
     assert "&lt;img src=x onerror=alert(1)&gt;" in page
     assert f"/admin/campaigns/{campaign['id']}/send" in page
+    assert "View full message" in page
+    assert "campaign-message-full" in page
+    assert 'name="subject"' not in page
 
 
 def test_campaign_form_requires_title_and_message(admin_client):
@@ -827,13 +922,12 @@ def test_campaign_form_requires_title_and_message(admin_client):
         follow_redirects=False,
     )
 
-    assert response.status_code == 303
-    assert "/admin/campaigns" in response.headers["location"]
+    assert response.status_code == 400
+    assert "Campaign title and message are required." in response.text
+    assert 'name="subject"' in response.text
+    assert 'value=" "' in response.text
+    assert "campaign-card" not in response.text
     assert len(campaigns.list_campaigns()) == before
-    assert (
-        "Campaign title and message are required."
-        in admin_client.get("/admin/campaigns").text
-    )
 
 
 def test_campaign_form_selects_and_displays_audience(admin_client, monkeypatch):
@@ -842,7 +936,7 @@ def test_campaign_form_selects_and_displays_audience(admin_client, monkeypatch):
         "audience_options",
         lambda: {"faculty": ["Science & Technology"], "department": ["Computing"]},
     )
-    page = admin_client.get("/admin/campaigns")
+    page = admin_client.get("/admin/campaigns/new")
     assert 'name="audience_type"' in page.text
     assert 'value="Science &amp; Technology"' in page.text
     assert 'value="Computing"' in page.text
@@ -874,15 +968,24 @@ def test_campaign_audience_and_filters_work_together(admin_client, monkeypatch):
     )
     query = "q=Target&status=draft&sort=subject_asc"
     page = admin_client.get(f"/admin/campaigns?{query}")
-    assert 'value="Science"' in page.text
     assert 'value="Target"' in page.text
+    assert '<option value="draft" selected' in page.text
+
+    creation = admin_client.get("/admin/campaigns/new")
+    assert 'value="Science"' in creation.text
+
     response = admin_client.post(
         f"/admin/campaigns?{query}",
-        data={"subject": "Target", "body": "Message", "audience_type": "all", "faculty": "Science"},
+        data={
+            "subject": "Target",
+            "body": "Message",
+            "audience_type": "faculty",
+            "faculty": "Science",
+        },
         follow_redirects=False,
     )
     assert response.status_code == 303
-    assert response.headers["location"].endswith(f"/admin/campaigns?{query}")
+    assert f"{query}&created=" in response.headers["location"]
 
 
 @pytest.mark.parametrize(
@@ -918,7 +1021,8 @@ def test_web_and_api_reject_invalid_audiences(
             "audience_value": value,
         },
     )
-    assert web.status_code == 303
+    assert web.status_code == 400
+    assert 'name="subject"' in web.text
     assert api.status_code == 400
     assert len(campaigns.list_campaigns()) == before
 
@@ -993,11 +1097,10 @@ def test_web_rejects_all_alumni_with_a_target_value(admin_client, field):
         },
         follow_redirects=False,
     )
-    assert response.status_code == 303
+    assert response.status_code == 400
     assert len(campaigns.list_campaigns()) == before
-    assert "Choose only the value for the selected audience." in admin_client.get(
-        "/admin/campaigns"
-    ).text
+    assert "Choose only the value for the selected audience." in response.text
+    assert 'value="Science"' in response.text
 
 
 def test_admin_sends_campaign(admin_client):

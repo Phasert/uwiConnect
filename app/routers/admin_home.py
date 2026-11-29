@@ -130,11 +130,12 @@ def _filter_query(filters: dict[str, str]) -> str:
     return f"?{urlencode(params)}" if params else ""
 
 
-def _render(request, user, template_name, context=None):
+def _render(request, user, template_name, context=None, *, status_code: int = 200):
     return templates.TemplateResponse(
         request=request,
         name=template_name,
         context={"user": user, **(context or {})},
+        status_code=status_code,
     )
 
 
@@ -158,6 +159,47 @@ def _review_result(request, route_name, filters, result, success, fallback):
         return JSONResponse({"redirect": redirect.headers["location"] + "#reviewHeading"})
     flash(request, message, "success" if ok else "danger")
     return redirect
+
+
+def _campaign_created_id(request: Request) -> int | None:
+    try:
+        created_id = int(request.query_params.get("created") or 0)
+    except (TypeError, ValueError):
+        return None
+    return created_id if created_id > 0 else None
+
+
+CAMPAIGN_FORM_DEFAULTS = {
+    "subject": "",
+    "body": "",
+    "audience_type": "all",
+    "faculty": "",
+    "department": "",
+}
+
+
+def _campaign_form_context(
+    form_values: dict[str, str] | None = None, form_error: str | None = None
+) -> dict:
+    return {
+        "audience_options": campaigns.audience_options(),
+        "form_values": {**CAMPAIGN_FORM_DEFAULTS, **(form_values or {})},
+        "form_error": form_error,
+    }
+
+
+def _campaign_redirect(
+    request: Request, filters: dict[str, str], created_id: int | None = None
+) -> RedirectResponse:
+    query_filters = {**filters}
+    if created_id is not None:
+        query_filters["created"] = str(created_id)
+    query = _filter_query(query_filters)
+    url = request.url_for("admin_campaigns_view")
+    return RedirectResponse(
+        url=f"{url}{query}" if query else url,
+        status_code=status.HTTP_303_SEE_OTHER,
+    )
 
 
 def _admin_listing_rows(listing_status: str) -> list[dict]:
@@ -322,6 +364,16 @@ async def admin_deletions_view(request: Request, user: AdminDep):
     )
 
 
+@router.get("/admin/campaigns/new", response_class=HTMLResponse)
+async def admin_new_campaign_view(request: Request, user: AdminDep):
+    return _render(
+        request,
+        user,
+        "admin/campaign-new.html",
+        _campaign_form_context(),
+    )
+
+
 @router.get("/admin/campaigns", response_class=HTMLResponse)
 async def admin_campaigns_view(request: Request, user: AdminDep):
     filters = _campaign_filter_state(request)
@@ -332,10 +384,10 @@ async def admin_campaigns_view(request: Request, user: AdminDep):
         "admin/campaigns.html",
         {
             "campaigns": rows,
-            "audience_options": campaigns.audience_options(),
             "filters": filters,
             "result_count": len(rows),
             "filter_query": _filter_query(filters),
+            "new_campaign_id": _campaign_created_id(request),
         },
     )
 
@@ -471,17 +523,39 @@ async def admin_create_campaign(
     department: str = Form(default=""),
 ):
     filters = _campaign_filter_state(request)
+    form_values = {
+        "subject": subject,
+        "body": body,
+        "audience_type": audience_type,
+        "faculty": faculty,
+        "department": department,
+    }
+
     if not subject.strip() or not body.strip():
-        flash(request, "Campaign title and message are required.", "danger")
-        return _redirect(request, "admin_campaigns_view", filters)
+        return _render(
+            request,
+            user,
+            "admin/campaign-new.html",
+            _campaign_form_context(
+                form_values, "Campaign title and message are required."
+            ),
+            status_code=status.HTTP_400_BAD_REQUEST,
+        )
 
     if (
         (audience_type == "all" and (faculty.strip() or department.strip()))
         or (audience_type == "faculty" and department.strip())
         or (audience_type == "department" and faculty.strip())
     ):
-        flash(request, "Choose only the value for the selected audience.", "danger")
-        return _redirect(request, "admin_campaigns_view", filters)
+        return _render(
+            request,
+            user,
+            "admin/campaign-new.html",
+            _campaign_form_context(
+                form_values, "Choose only the value for the selected audience."
+            ),
+            status_code=status.HTTP_400_BAD_REQUEST,
+        )
 
     audience_value = {"faculty": faculty, "department": department}.get(audience_type)
     result = campaigns.create_draft(
@@ -491,15 +565,25 @@ async def admin_create_campaign(
         audience_type=audience_type,
         audience_value=audience_value,
     )
-    if result.get("ok"):
-        flash(request, "Campaign draft created.", "success")
-    else:
-        flash(
+    if not result.get("ok"):
+        return _render(
             request,
-            result.get("error", "The campaign could not be created."),
-            "danger",
+            user,
+            "admin/campaign-new.html",
+            _campaign_form_context(
+                form_values,
+                result.get("error", "The campaign could not be created."),
+            ),
+            status_code=status.HTTP_400_BAD_REQUEST,
         )
-    return _redirect(request, "admin_campaigns_view", filters)
+
+    campaign = result["campaign"]
+    flash(
+        request,
+        f'Campaign draft created: {campaign["subject"]} (campaign #{campaign["id"]}).',
+        "success",
+    )
+    return _campaign_redirect(request, filters, campaign["id"])
 
 
 @router.post("/admin/campaigns/{campaign_id}/send")

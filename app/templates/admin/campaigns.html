@@ -1,15 +1,21 @@
 {% extends "authenticated-base.html" %}
 {% from "partials/admin_macros.html" import admin_page_header, admin_action_script with context %}
-{% block title %}Campaigns · Admin · UWI Connect{% endblock %}
+{% block title %}Manage campaigns · Admin · UWI Connect{% endblock %}
 
 {% block external_css %}
 {{ super() }}
+<link href="{{ url_for('static', path='css/boards.css') }}?v=2" rel="stylesheet">
 <link href="{{ url_for('static', path='css/admin-dashboard.css') }}" rel="stylesheet">
 {% endblock %}
 
 {% block subpage_content %}
 <div class="admin-dashboard">
-{{ admin_page_header("Campaigns", "Manage campaign drafts, sends and schedules.") }}
+{{ admin_page_header("Manage campaigns", "Review campaign drafts, sends and schedules.") }}
+
+<div class="d-flex flex-wrap gap-2 mb-3">
+  <a class="btn btn-sm btn-primary" href="{{ url_for('admin_new_campaign_view') }}">New campaign</a>
+  <a class="btn btn-sm btn-outline-secondary" href="{{ url_for('admin_home_view') }}">Back to admin overview</a>
+</div>
 
 <section class="card" id="campaigns" aria-labelledby="campaignHeading">
   <div class="card-body">
@@ -20,47 +26,6 @@
       failures alone do not trigger campaign retries. A “Sent” status does not guarantee delivery
       to an inbox; per-recipient email preferences are not currently available.
     </div>
-
-    <form method="post" action="{{ url_for('admin_create_campaign') }}{{ filter_query }}" data-admin-action class="row g-3 mb-4">
-      <input type="hidden" name="csrf_token" value="{{ get_csrf_token(request)|e }}">
-      <div class="col-12 col-md-6">
-        <label class="form-label" for="campaignSubject">Campaign title</label>
-        <input class="form-control" id="campaignSubject" name="subject" required />
-      </div>
-      <div class="col-12">
-        <label class="form-label" for="campaignBody">Message</label>
-        <textarea class="form-control" id="campaignBody" name="body" rows="3" required></textarea>
-      </div>
-      <div class="col-12 col-md-6">
-        <label class="form-label" for="campaignAudience">Audience</label>
-        <select class="form-select" id="campaignAudience" name="audience_type">
-          <option value="all">All eligible alumni</option>
-          <option value="faculty">By faculty</option>
-          <option value="department">By department</option>
-        </select>
-      </div>
-      <div class="col-12 col-md-6" id="campaignFacultyGroup">
-        <label class="form-label" for="campaignFaculty">Faculty</label>
-        <select class="form-select" id="campaignFaculty" name="faculty">
-          <option value="">Select a faculty</option>
-          {% for value in audience_options.faculty %}
-          <option value="{{ value|e }}">{{ value|e }}</option>
-          {% endfor %}
-        </select>
-      </div>
-      <div class="col-12 col-md-6" id="campaignDepartmentGroup">
-        <label class="form-label" for="campaignDepartment">Department</label>
-        <select class="form-select" id="campaignDepartment" name="department">
-          <option value="">Select a department</option>
-          {% for value in audience_options.department %}
-          <option value="{{ value|e }}">{{ value|e }}</option>
-          {% endfor %}
-        </select>
-      </div>
-      <div class="col-12">
-        <button type="submit" class="btn btn-primary">Create draft</button>
-      </div>
-    </form>
 
     <form method="get" action="{{ url_for('admin_campaigns_view') }}" class="row g-2 align-items-end mb-3" aria-label="Filter campaigns">
       <div class="col-12 col-md-4">
@@ -95,66 +60,88 @@
     <p class="small text-body-secondary mb-3" role="status">{{ result_count }} result{% if result_count != 1 %}s{% endif %}{% if filters.q or filters.status %} matching current filters{% endif %}.</p>
 
     {% if campaigns %}
-    <div class="table-responsive">
-      <table class="table table-striped align-middle">
-        <thead>
-          <tr>
-            <th scope="col">ID</th>
-            <th scope="col">Title</th>
-            <th scope="col">Message</th>
-            <th scope="col">Audience</th>
-            <th scope="col">Status</th>
-            <th scope="col">Actions</th>
-          </tr>
-        </thead>
-        <tbody>
-          {% for campaign in campaigns %}
-          <tr>
-            <td>#{{ campaign.id }}</td>
-            <td>{{ campaign.subject | e }}</td>
-            <td class="small">{{ campaign.body | e }}</td>
-            <td>
-              {% if campaign.audience_type == 'faculty' %}Faculty: {{ campaign.audience_value | e }}
-              {% elif campaign.audience_type == 'department' %}Department: {{ campaign.audience_value | e }}
-              {% elif campaign.audience_type == 'all' or campaign.audience_type is not defined %}All eligible alumni
-              {% else %}Invalid audience{% endif %}
-            </td>
-            <td>
-              {% if campaign.status == 'draft' %}
-              <span class="badge bg-secondary">Draft</span>
-              {% elif campaign.status == 'scheduled' %}
-              <span class="badge bg-info text-dark">Scheduled</span>
-              {% elif campaign.status == 'sending' %}
-              <span class="badge bg-warning text-dark">Sending</span>
-              {% elif campaign.status == 'sent' %}
-              <span class="badge bg-success">Sent</span>
-              {% else %}
-              <span class="badge bg-light text-dark">{{ campaign.status | capitalize }}</span>
+    <div class="boards-page campaign-boards">
+      <div class="board-grid">
+        {% for campaign in campaigns %}
+        {% set is_new = new_campaign_id and campaign.id == new_campaign_id %}
+        {% if campaign.audience_type == 'faculty' %}
+        {% set audience_label = 'Faculty: ' ~ (campaign.audience_value or '') %}
+        {% elif campaign.audience_type == 'department' %}
+        {% set audience_label = 'Department: ' ~ (campaign.audience_value or '') %}
+        {% elif campaign.audience_type == 'all' or campaign.audience_type is not defined %}
+        {% set audience_label = 'All eligible alumni' %}
+        {% else %}
+        {% set audience_label = 'Invalid audience' %}
+        {% endif %}
+        <article class="card h-100 campaign-card{% if is_new %} border-primary{% endif %}" id="campaign-{{ campaign.id }}" data-campaign-id="{{ campaign.id }}">
+          <div class="board-card-layout">
+            <div class="board-card-media">
+              <svg class="campaign-mark" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <rect x="3" y="5" width="18" height="14" rx="2"></rect>
+                <path d="m3.5 6.5 8.5 6 8.5-6"></path>
+              </svg>
+            </div>
+            <div class="board-card-info">
+              <div class="board-card-meta">
+                {% if campaign.status == 'draft' %}
+                <span class="badge bg-secondary">Draft</span>
+                {% elif campaign.status == 'scheduled' %}
+                <span class="badge bg-info text-dark">Scheduled</span>
+                {% elif campaign.status == 'sending' %}
+                <span class="badge bg-warning text-dark">Sending</span>
+                {% elif campaign.status == 'sent' %}
+                <span class="badge bg-success">Sent</span>
+                {% else %}
+                <span class="badge bg-light text-dark">{{ campaign.status | capitalize | e }}</span>
+                {% endif %}
+                <span class="board-card-category" title="#{{ campaign.id }} · {{ audience_label | e }}">#{{ campaign.id }} · {{ audience_label | e }}</span>
+                {% if is_new %}<span class="badge text-bg-primary">New</span>{% endif %}
+              </div>
+
+              <h3 class="board-card-title">{{ campaign.subject | e }}</h3>
+              <p class="board-card-preview">{{ (campaign.body or '') | truncate(140, True) | e }}</p>
+
+              <details class="campaign-message-details">
+                <summary>View full message</summary>
+                <div class="campaign-message-full small text-body-secondary">{{ campaign.body | e }}</div>
+              </details>
+
+              {% if campaign.scheduled_at or campaign.sent_at %}
+              <div class="campaign-card-timestamps small text-body-secondary mt-2">
+                {% if campaign.scheduled_at %}<div>Scheduled: <time datetime="{{ campaign.scheduled_at | e }}">{{ campaign.scheduled_at | e }}</time></div>{% endif %}
+                {% if campaign.sent_at %}<div>Sent: <time datetime="{{ campaign.sent_at | e }}">{{ campaign.sent_at | e }}</time></div>{% endif %}
+              </div>
               {% endif %}
-              {% if campaign.scheduled_at %}<div class="small text-body-secondary">{{ campaign.scheduled_at }}</div>{% endif %}
-              {% if campaign.sent_at %}<div class="small text-body-secondary">{{ campaign.sent_at }}</div>{% endif %}
-            </td>
-            <td>
-              {% if campaign.status == 'draft' %}
-              <form method="post" action="{{ url_for('admin_send_campaign', campaign_id=campaign.id) }}{{ filter_query }}" data-admin-action class="mb-2">
-                <input type="hidden" name="csrf_token" value="{{ get_csrf_token(request)|e }}">
-                <button type="submit" class="btn btn-sm btn-success">Send now</button>
-              </form>
-              <form method="post" action="{{ url_for('admin_schedule_campaign', campaign_id=campaign.id) }}{{ filter_query }}" data-admin-action data-schedule-form>
-                <input type="hidden" name="csrf_token" value="{{ get_csrf_token(request)|e }}">
-                <label class="form-label small" for="scheduleAt{{ campaign.id }}">Schedule for</label>
-                <input class="form-control form-control-sm mb-1" type="datetime-local" id="scheduleAt{{ campaign.id }}" data-schedule-input />
-                <input type="hidden" name="scheduled_at" />
-                <button type="submit" class="btn btn-sm btn-outline-primary">Schedule</button>
-              </form>
-              {% else %}
-              <span class="text-body-secondary small">No actions available</span>
-              {% endif %}
-            </td>
-          </tr>
-          {% endfor %}
-        </tbody>
-      </table>
+
+              <div class="board-card-footer">
+                {% if campaign.created_at %}
+                <span class="board-posted">Created <time datetime="{{ campaign.created_at | e }}">{{ campaign.created_at | e }}</time></span>
+                {% else %}
+                <span></span>
+                {% endif %}
+                <div class="campaign-card-actions">
+                  {% if campaign.status == 'draft' %}
+                  <form method="post" action="{{ url_for('admin_send_campaign', campaign_id=campaign.id) }}{{ filter_query }}" data-admin-action>
+                    <input type="hidden" name="csrf_token" value="{{ get_csrf_token(request)|e }}">
+                    <button type="submit" class="btn btn-sm btn-success">Send now</button>
+                  </form>
+                  <form method="post" action="{{ url_for('admin_schedule_campaign', campaign_id=campaign.id) }}{{ filter_query }}" data-admin-action data-schedule-form>
+                    <input type="hidden" name="csrf_token" value="{{ get_csrf_token(request)|e }}">
+                    <label class="visually-hidden" for="scheduleAt{{ campaign.id }}">Schedule for campaign #{{ campaign.id }}</label>
+                    <input class="form-control form-control-sm" type="datetime-local" id="scheduleAt{{ campaign.id }}" data-schedule-input aria-label="Schedule for campaign #{{ campaign.id }}" />
+                    <input type="hidden" name="scheduled_at" />
+                    <button type="submit" class="btn btn-sm btn-outline-primary">Schedule</button>
+                  </form>
+                  {% else %}
+                  <span class="text-body-secondary small">No actions available</span>
+                  {% endif %}
+                </div>
+              </div>
+            </div>
+          </div>
+        </article>
+        {% endfor %}
+      </div>
     </div>
     {% else %}
     <div class="alert alert-info mb-0" role="status">
@@ -172,23 +159,4 @@
 
 {% block subpage_scripts %}
 {{ admin_action_script(schedule=true) }}
-<script>
-(function () {
-  const audience = document.getElementById('campaignAudience');
-  const fields = {
-    faculty: document.getElementById('campaignFaculty'),
-    department: document.getElementById('campaignDepartment')
-  };
-  function syncAudience() {
-    Object.keys(fields).forEach(function (kind) {
-      const active = audience.value === kind;
-      document.getElementById(kind === 'faculty' ? 'campaignFacultyGroup' : 'campaignDepartmentGroup').classList.toggle('d-none', !active);
-      fields[kind].disabled = !active;
-      fields[kind].required = active;
-    });
-  }
-  audience.addEventListener('change', syncAudience);
-  syncAudience();
-})();
-</script>
 {% endblock %}

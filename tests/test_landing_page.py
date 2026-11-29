@@ -224,5 +224,6 @@ def test_existing_protected_routes_still_require_authentication():
         "/admin/revisions",
         "/admin/deletions",
         "/admin/campaigns",
+        "/admin/campaigns/new",
     ):
         assert client.get(path).status_code == 401
