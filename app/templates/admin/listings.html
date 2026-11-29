@@ -1,0 +1,175 @@
+{% extends "authenticated-base.html" %}
+{% from "partials/admin_macros.html" import admin_page_header, listing_kind_label with context %}
+{% block title %}Listings · Admin · UWI Connect{% endblock %}
+
+{% block external_css %}
+{{ super() }}
+<link href="{{ url_for('static', path='css/admin-dashboard.css') }}" rel="stylesheet">
+{% endblock %}
+
+{% block subpage_content %}
+<div class="admin-dashboard">
+{{ admin_page_header("Listings", "Review published job and event listings across the board.") }}
+
+<section class="card admin-management-card" id="listings" aria-labelledby="listingsHeading">
+  <div class="card-body">
+    <h2 id="listingsHeading" class="h5">Listing management</h2>
+    <p class="text-body-secondary small">Search titles and narrow results by listing type. Published is selected by default.</p>
+
+    <form method="get" action="{{ url_for('admin_listings_view') }}" class="row g-2 align-items-end mb-3" aria-label="Filter listings">
+      <div class="col-12 col-md-4">
+        <label class="form-label small mb-1" for="adminListingQ">Search by title</label>
+        <input class="form-control form-control-sm" id="adminListingQ" name="q" type="search" value="{{ filters.q | e }}" placeholder="Search listings">
+      </div>
+      <div class="col-6 col-md-2">
+        <label class="form-label small mb-1" for="adminListingKind">Type</label>
+        <select class="form-select form-select-sm" id="adminListingKind" name="kind">
+          <option value=""{% if filters.kind == '' %} selected{% endif %}>All types</option>
+          <option value="job"{% if filters.kind == 'job' %} selected{% endif %}>Job</option>
+          <option value="event"{% if filters.kind == 'event' %} selected{% endif %}>Event</option>
+        </select>
+      </div>
+      <div class="col-6 col-md-2">
+        <label class="form-label small mb-1" for="adminListingStatus">Status</label>
+        <select class="form-select form-select-sm" id="adminListingStatus" name="listing_status">
+          <option value="published"{% if filters.listing_status == 'published' %} selected{% endif %}>Published</option>
+          <option value="pending"{% if filters.listing_status == 'pending' %} selected{% endif %}>Pending</option>
+          <option value="rejected"{% if filters.listing_status == 'rejected' %} selected{% endif %}>Rejected</option>
+        </select>
+      </div>
+      <div class="col-12 col-md-auto d-flex gap-2">
+        <button type="submit" class="btn btn-sm btn-primary">Apply filters</button>
+        <a class="btn btn-sm btn-outline-secondary" href="{{ url_for('admin_listings_view') }}">Reset</a>
+      </div>
+    </form>
+
+    <p class="small text-body-secondary mb-3" role="status">{{ result_count }} result{% if result_count != 1 %}s{% endif %}{% if filters.q or filters.kind %} matching current filters{% endif %}.</p>
+
+    {% if listings %}
+    <div class="table-responsive">
+      <table class="table table-striped align-middle admin-listings-table">
+        <caption class="visually-hidden">Published jobs and events with submission details</caption>
+        <thead>
+          <tr>
+            <th scope="col">Title</th>
+            <th scope="col">Type</th>
+            <th scope="col">Submitted by</th>
+            <th scope="col">Posted</th>
+            <th scope="col">Status</th>
+            <th scope="col">Action</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for listing in listings %}
+          <tr id="listing{{ listing.id }}">
+            <td class="text-break">{{ listing.title | e }}</td>
+            <td><span class="badge text-bg-secondary">{{ listing_kind_label(listing.kind) }}</span></td>
+            <td class="text-break">{{ authors.get(listing.get('author_id'), 'Unknown author') | e }}</td>
+            <td>
+              {% if listing.created_at %}
+              <time datetime="{{ listing.created_at | e }}">{{ listing.created_at | e }}</time>
+              {% else %}
+              <span class="text-body-secondary">Date unavailable</span>
+              {% endif %}
+            </td>
+            <td>
+              {% if listing.status == 'published' %}
+              <span class="badge text-bg-success">Published</span>
+              {% elif listing.status == 'pending' %}
+              <span class="badge text-bg-warning text-dark">Pending</span>
+              {% elif listing.status == 'rejected' %}
+              <span class="badge text-bg-danger">Rejected</span>
+              {% else %}
+              <span class="badge text-bg-secondary">{{ (listing.status or 'Unknown') | capitalize | e }}</span>
+              {% endif %}
+            </td>
+            <td>
+              <button type="button" class="btn btn-sm btn-outline-primary text-nowrap"
+                      data-view-details="listing-details-{{ loop.index }}"
+                      aria-label="View details for {{ listing.title | e }}"
+                      aria-haspopup="dialog">View details</button>
+            </td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+
+    {% for listing in listings %}
+    <dialog id="listing-details-{{ loop.index }}" class="submission-details border-0 rounded-3 shadow p-4"
+            aria-labelledby="listing-details-title-{{ loop.index }}">
+      <h2 id="listing-details-title-{{ loop.index }}" class="h5">{{ listing.title | e }}</h2>
+      <p class="small text-body-secondary mb-3">
+        Listing #{{ listing.id }} · {{ listing_kind_label(listing.kind) }} ·
+        Submitted by {{ authors.get(listing.get('author_id'), 'Unknown author') | e }}
+      </p>
+      {% if listing.body %}
+      <h3 class="h6 mt-3">Description</h3>
+      <p class="submission-description-text">{{ listing.body | e }}</p>
+      {% endif %}
+      <h3 class="h6 mt-3">Listing details</h3>
+      <dl class="row mb-3 small">
+        {% for field, label in [
+          ('location', 'Location'),
+          ('category', 'Category'),
+          ('company_name', 'Organisation'),
+          ('faculty', 'Faculty'),
+          ('department', 'Department'),
+          ('application_instructions', 'How to apply'),
+          ('application_deadline', 'Application deadline'),
+          ('event_date', 'Event date'),
+          ('event_time', 'Event time'),
+          ('registration_information', 'Registration'),
+        ] %}
+          {% if listing[field] %}
+          <dt class="col-sm-4">{{ label }}</dt>
+          <dd class="col-sm-8 submission-description-text">{{ listing[field] | e }}</dd>
+          {% endif %}
+        {% endfor %}
+      </dl>
+      <form method="dialog" class="text-end">
+        <button type="submit" class="btn btn-primary" autofocus>Close</button>
+      </form>
+    </dialog>
+    {% endfor %}
+
+    {% if page_count > 1 %}
+    <nav class="board-pagination admin-list-pagination" aria-label="Listing pages">
+      {% if previous_url %}<a class="board-page-nav board-page-prev" href="{{ previous_url | e }}">Previous</a>{% endif %}
+      <div class="board-page-list">
+        {% for page_url in page_urls %}
+          {% set number = loop.index %}
+          {% if number == page %}
+          <span class="board-page is-active" aria-current="page">{{ number }}</span>
+          {% else %}
+          <a class="board-page" href="{{ page_url | e }}">{{ number }}</a>
+          {% endif %}
+        {% endfor %}
+      </div>
+      <span class="board-page-summary">Page {{ page }} of {{ page_count }}</span>
+      {% if next_url %}<a class="board-page-nav board-page-next" href="{{ next_url | e }}">Next</a>{% endif %}
+    </nav>
+    {% endif %}
+    {% else %}
+    <div class="alert alert-info admin-empty-state py-2 px-3 mb-0" role="status">
+      {% if filters.q or filters.kind or filters.listing_status != 'published' %}
+      No matching results. <a href="{{ url_for('admin_listings_view') }}">Reset filters</a>.
+      {% else %}
+      No published listings are currently available.
+      {% endif %}
+    </div>
+    {% endif %}
+  </div>
+</section>
+</div>
+{% endblock %}
+
+{% block subpage_scripts %}
+<script>
+document.querySelectorAll('[data-view-details]').forEach(function (button) {
+  const dialog = document.getElementById(button.dataset.viewDetails);
+  if (!dialog || typeof dialog.showModal !== 'function') return;
+  button.addEventListener('click', function () { dialog.showModal(); });
+});
+</script>
+{% endblock %}
