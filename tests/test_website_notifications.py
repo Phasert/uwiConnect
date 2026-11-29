@@ -15,7 +15,7 @@ from app.models.campaign import Campaign
 from app.models.listing import Listing
 from app.models.notification import Notification
 from app.models.user import User
-from app.services import campaigns, notifications
+from app.services import boards, campaigns, notifications
 from app.services.observer import (
     CAMPAIGN_SENT,
     LISTING_PUBLISHED,
@@ -104,6 +104,48 @@ def test_observer_selects_only_eligible_alumni(wired):
 
     rows = wired.exec(select(Notification)).all()
     assert [row.user_id for row in rows] == [eligible.id]
+
+
+@pytest.mark.parametrize(
+    ("kind", "faculty", "department", "audience"),
+    [
+        ("event", None, None, {"dcit", "chemistry", "engineering", "legacy"}),
+        ("job", "Science and Technology", None, {"dcit", "chemistry"}),
+        ("job", "Science and Technology", "Computing and Information Technology", {"dcit"}),
+        ("job", None, None, set()),
+    ],
+)
+def test_listing_bell_audiences_do_not_restrict_browsing(
+    wired, monkeypatch, kind, faculty, department, audience
+):
+    monkeypatch.setattr(boards, "engine", wired.get_bind())
+    users = {}
+    for name, user_faculty, user_department in (
+        ("dcit", "Science and Technology", "Computing and Information Technology"),
+        ("chemistry", "Science and Technology", None),
+        ("engineering", "Engineering", "Chemical Engineering"),
+        ("legacy", None, None),
+    ):
+        user = add_user(
+            wired, f"{name}@my.uwi.edu", faculty=user_faculty, department=user_department
+        )
+        users[name] = user.id
+    add_user(wired, "unverified@my.uwi.edu", verified=0)
+    listing = Listing(
+        author_id=users["dcit"], kind=kind, title="Opportunity", body="Details",
+        status="published", created_at="2026-11-29", faculty=faculty, department=department,
+    )
+    wired.add(listing)
+    wired.commit()
+    event = NotificationEvent(LISTING_PUBLISHED, listing_id=listing.id, message="Approved")
+    observer = WebsiteNotificationObserver()
+    observer(event)
+    observer(event)
+
+    assert sorted(row.user_id for row in wired.exec(select(Notification))) == sorted(
+        users[name] for name in audience
+    )
+    assert [row["id"] for row in boards.browse_published()] == [listing.id]
 
 
 def test_notifications_appear_in_existing_inbox_with_unchanged_shape(wired):
@@ -394,10 +436,9 @@ def test_publish_listing_triggers_website_observer(wired, monkeypatch):
             assert persisted.status == "published"
 
     inbox = notifications.inbox(alum.id)
-    assert len(inbox) == 2
+    assert len(inbox) == 1
     assert {row["event_type"] for row in inbox} == {LISTING_PUBLISHED}
-    for title in titles.values():
-        assert any(title in row["message"] for row in inbox)
+    assert inbox[0]["message"] == "New event on the board: Event From Boards"
     assert notifications.inbox(admin.id) == []
 
 

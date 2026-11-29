@@ -70,21 +70,20 @@ def test_job_submission_saves_required_fields_and_optional_deadline():
         ("company_name", "  "),
         ("location", None),
         ("application_instructions", ""),
-        ("faculty", None),
+        ("department", "Economics"),
     ],
 )
-def test_job_submission_rejects_missing_required_details(field, value):
+def test_job_submission_rejects_invalid_details(field, value):
     alum = _login("alumni.verified@my.uwi.edu")
     payload = complete_listing_payload(
         {"kind": "job", "title": "Incomplete Job", "body": "Body"}
     )
     payload[field] = value
-    if field == "faculty":
-        payload["department"] = None
-
     response = _submit(alum["id"], payload)
 
     assert response.status_code == 400
+    if field == "department":
+        assert response.json()["detail"] == "department must belong to the selected faculty"
 
 
 def test_job_submission_rejects_invalid_deadline():
@@ -163,7 +162,7 @@ def test_category_faculty_and_department_filters_remain_published_only():
         {"kind": "job", "title": "Engineering Graduate Role", "body": "Robotics"}
     )
     job["faculty"] = "Engineering"
-    job["department"] = "Electrical Engineering"
+    job["department"] = "Electrical & Computer Engineering"
     event = complete_listing_payload(
         {"kind": "event", "title": "Engineering Networking Night", "body": "Meet employers"}
     )
@@ -183,7 +182,7 @@ def test_category_faculty_and_department_filters_remain_published_only():
         {"q": "Engineering", "kind": "event", "category": "Networking"},
     )
     by_department = browse_as_verified(
-        client, "/api/boards", {"department": "Electrical Engineering"}
+        client, "/api/boards", {"department": "Electrical & Computer Engineering"}
     )
 
     assert [row["id"] for row in by_job_category] == [job_id]

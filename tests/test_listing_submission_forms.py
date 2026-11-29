@@ -49,7 +49,7 @@ def _job_data(**overrides):
         "application_instructions": "Apply at https://example.com/apply",
         "application_deadline": "2099-07-31",
         "faculty": "Science and Technology",
-        "department": "Computer Science",
+        "department": "Computing and Information Technology",
     }
     data.update(overrides)
     return data
@@ -201,7 +201,7 @@ def test_job_form_sends_exact_payload_without_user_controlled_fields(client, mon
         "application_instructions": "Apply at https://example.com/apply",
         "application_deadline": "2099-07-31",
         "faculty": "Science and Technology",
-        "department": "Computer Science",
+        "department": "Computing and Information Technology",
         "category": "Engineering",
     }
     assert "author_id" not in seen["payload"]
@@ -284,6 +284,8 @@ def test_optional_fields_can_be_omitted(client):
     job = _job_data(title="Job Without Extras")
     job.pop("application_deadline")
     job.pop("category")
+    job.pop("faculty")
+    job.pop("department")
     event = _event_data(title="Event Without Extras")
     event.pop("registration_information")
     event.pop("category")
