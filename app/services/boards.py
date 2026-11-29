@@ -43,6 +43,13 @@ _DETAIL_FIELDS = (
 )
 
 
+def _public_listing(listing: Listing) -> dict[str, Any]:
+    """Serialize a listing for public boards without private request details."""
+    data = listing.model_dump()
+    data.pop("deletion_reason", None)
+    return data
+
+
 def _clean_listing_data(data: dict[str, Any]) -> dict[str, Any]:
     cleaned = data.copy()
     for field in ("title", "body", *_DETAIL_FIELDS):
@@ -155,11 +162,17 @@ def browse_published(
         if department:
             stmt = stmt.where(Listing.department.ilike(department))
         stmt = stmt.order_by(Listing.id.desc())
-        return [row.model_dump() for row in session.exec(stmt).all()]
+        return [_public_listing(row) for row in session.exec(stmt).all()]
 
 
 def submit_listing(
-    author_id: int, *, kind: str, title: str, body: str, **details: str | None
+    author_id: int,
+    *,
+    kind: str,
+    title: str,
+    body: str,
+    terms_agreed: bool | None = None,
+    **details: str | None,
 ) -> dict[str, Any]:
     user = get_user(author_id)
     err = require_verified_alumni(user)
@@ -167,6 +180,8 @@ def submit_listing(
         err = None
     if err:
         return {"ok": False, "error": err}
+    if terms_agreed is False:
+        return {"ok": False, "error": "you must agree to the submission terms"}
     data = _clean_listing_data(
         {"kind": kind, "title": title, "body": body, **details}
     )
@@ -256,19 +271,25 @@ def request_revision(
         return {"ok": True, "revision": revision.model_dump()}
 
 
-def request_deletion(author_id: int, listing_id: int) -> dict[str, Any]:
+def request_deletion(
+    author_id: int, listing_id: int, reason: str | None = None
+) -> dict[str, Any]:
     with Session(engine) as session:
         listing = session.get(Listing, listing_id)
         if listing is None:
             return {"ok": False, "error": "listing not found"}
         if listing.author_id != author_id:
             return {"ok": False, "error": "listing owner only"}
+        reason = (reason or "").strip()
+        if not reason:
+            return {"ok": False, "error": "deletion reason is required"}
         if listing.deletion_requested:
             return {"ok": False, "error": "deletion already requested"}
         if session.get(ListingRevision, listing_id):
             return {"ok": False, "error": "listing has a pending revision request"}
 
         listing.deletion_requested = True
+        listing.deletion_reason = reason
         session.add(listing)
         session.commit()
         session.refresh(listing)
@@ -543,6 +564,7 @@ def deny_deletion(admin_id: int, listing_id: int) -> dict[str, Any]:
         if not listing.deletion_requested:
             return {"ok": False, "error": "deletion is not awaiting review"}
         listing.deletion_requested = False
+        listing.deletion_reason = None
         session.add(listing)
         session.commit()
         session.refresh(listing)

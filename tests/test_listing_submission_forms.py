@@ -50,6 +50,7 @@ def _job_data(**overrides):
         "application_deadline": "2099-07-31",
         "faculty": "Science and Technology",
         "department": "Computer Science",
+        "terms_agreed": "yes",
     }
     data.update(overrides)
     return data
@@ -65,6 +66,7 @@ def _event_data(**overrides):
         "event_date": "2099-09-10",
         "event_time": "13:30",
         "registration_information": "Register at https://example.com/events/1",
+        "terms_agreed": "yes",
     }
     data.update(overrides)
     return data
@@ -175,6 +177,68 @@ def test_event_fields_render_with_backend_field_names(client):
         assert "required" in tag
 
 
+def test_submission_terms_render_above_submit_button(client):
+    page = _login(client).get("/app/dashboard/submit")
+    terms = re.search(
+        r'<section[^>]*aria-labelledby="submissionTermsHeading".*?</section>',
+        page.text,
+        re.DOTALL,
+    ).group(0)
+
+    assert "Submission terms" in terms
+    assert (
+        "Only submit content appropriate for the UWI alumni community. "
+        "Inappropriate, discriminatory, misleading or spam content may result "
+        "in your listing being rejected and a warning being issued. Serious or "
+        "repeated violations may lead to account deletion after admin review."
+    ) in terms
+    assert "I have read and agree to the submission terms." in terms
+    tag = re.search(r'<[^>]*name="terms_agreed"[^>]*>', terms).group(0)
+    assert 'type="checkbox"' in tag
+    assert "required" in tag
+    assert "checked" not in tag
+    assert page.text.index('id="submissionTerms"') < page.text.index(
+        'id="submitListingButton"'
+    )
+
+
+def test_missing_terms_agreement_shows_error_and_preserves_input(client):
+    data = _job_data(title="Needs Agreement", company_name="Retained Company")
+    data.pop("terms_agreed")
+    response = _login(client).post("/app/dashboard/submit", data=data)
+
+    assert response.status_code == 200
+    assert "you must agree to the submission terms" in response.text
+    assert 'id="submissionTermsError"' in response.text
+    assert "You must agree to the submission terms before submitting." in response.text
+    assert 'value="Needs Agreement"' in response.text
+    assert 'value="Retained Company"' in response.text
+    assert "Listing submitted for review." not in response.text
+    assert not any(
+        row["title"] == "Needs Agreement" for row in boards.list_by_author(_alumni_id())
+    )
+
+
+def test_agreeing_to_terms_allows_job_and_event_submission(client):
+    logged_in = _login(client)
+    job = logged_in.post(
+        "/app/dashboard/submit",
+        data=_job_data(title="Agreed Job"),
+        follow_redirects=False,
+    )
+    event = logged_in.post(
+        "/app/dashboard/submit",
+        data=_event_data(title="Agreed Event"),
+        follow_redirects=False,
+    )
+
+    assert job.status_code == 303
+    assert event.status_code == 303
+    titles = [row["title"] for row in boards.list_by_author(_alumni_id())]
+    assert "Agreed Job" in titles
+    assert "Agreed Event" in titles
+
+
 def test_job_form_sends_exact_payload_without_user_controlled_fields(client, monkeypatch):
     seen = {}
 
@@ -203,6 +267,7 @@ def test_job_form_sends_exact_payload_without_user_controlled_fields(client, mon
         "faculty": "Science and Technology",
         "department": "Computer Science",
         "category": "Engineering",
+        "terms_agreed": True,
     }
     assert "author_id" not in seen["payload"]
     assert "status" not in seen["payload"]
@@ -234,6 +299,7 @@ def test_event_form_sends_only_event_fields(client, monkeypatch):
         "location": "Teaching Complex",
         "category": "Workshop",
         "registration_information": "Register at https://example.com/events/1",
+        "terms_agreed": True,
     }
 
 

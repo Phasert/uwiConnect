@@ -101,6 +101,7 @@ def test_alumni_submission_works_with_hidden_token_and_no_header():
             "company_name": "Token Employer",
             "application_instructions": "Apply by email.",
             "faculty": "Science and Technology",
+            "terms_agreed": "yes",
         },
         follow_redirects=False,
     )

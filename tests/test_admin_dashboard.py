@@ -94,14 +94,18 @@ def _submit_listing(client, kind, title, **extra):
             }
         )
     data.update(extra)
+    data.setdefault("terms_agreed", "yes")
     response = client.post("/app/dashboard/submit", data=data, follow_redirects=False)
     assert response.status_code == 303
     rows = [row for row in boards.list_by_author(_alumni_id()) if row["title"] == title]
     return rows[-1]["id"]
 
 
-def _request_deletion(client, listing_id):
-    response = client.post(f"/api/boards/listings/{listing_id}/deletion-request")
+def _request_deletion(client, listing_id, reason="Admin dashboard reason"):
+    response = client.post(
+        f"/api/boards/listings/{listing_id}/deletion-request",
+        json={"reason": reason},
+    )
     assert response.status_code == 200
 
 
@@ -679,11 +683,12 @@ def test_backend_error_is_displayed(admin_client, monkeypatch):
 
 def test_deletion_requests_display_and_deny(admin_client, alumni_client):
     listing_id = _submit_listing(alumni_client, "job", "Deletion Demo Role")
-    _request_deletion(alumni_client, listing_id)
+    _request_deletion(alumni_client, listing_id, "Please remove this role")
 
     page = admin_client.get("/admin/deletions")
     assert "Deletion requests" in page.text
     assert "Deletion Demo Role" in page.text
+    assert "Please remove this role" in page.text
     assert "Approve deletion" in page.text
     assert "Deny request" in page.text
     assert "Permanently delete this listing?" in page.text

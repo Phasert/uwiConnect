@@ -115,6 +115,18 @@ def _ensure_listing_deletion_requested_column() -> None:
             )
 
 
+def _ensure_listing_deletion_reason_column() -> None:
+    inspector = inspect(engine)
+    if "listing" not in inspector.get_table_names():
+        return
+    columns = {column["name"] for column in inspector.get_columns("listing")}
+    if "deletion_reason" not in columns:
+        with engine.begin() as conn:
+            conn.execute(
+                text("ALTER TABLE listing ADD COLUMN deletion_reason VARCHAR")
+            )
+
+
 def _ensure_listing_detail_columns() -> None:
     inspector = inspect(engine)
     if "listing" not in inspector.get_table_names():
@@ -175,6 +187,7 @@ def create_db_and_tables() -> None:
     _ensure_campaign_audience_columns()
     _ensure_listing_rejection_reason_column()
     _ensure_listing_deletion_requested_column()
+    _ensure_listing_deletion_reason_column()
     _ensure_listing_detail_columns()
     _ensure_user_account_columns()
 

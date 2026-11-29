@@ -50,9 +50,10 @@ def _edit(user_id: int, listing_id: int, payload: dict):
     )
 
 
-def _request_deletion(user_id: int, listing_id: int):
+def _request_deletion(user_id: int, listing_id: int, reason: str = "No longer needed"):
     return client.post(
         f"/api/boards/listings/{listing_id}/deletion-request",
+        json={"reason": reason},
         headers=auth_headers(client, user_id),
     )
 
@@ -148,6 +149,48 @@ def test_published_deletion_request_stays_visible_and_cannot_duplicate():
     _login("alumni.verified@my.uwi.edu")
     dashboard = client.get("/app/dashboard")
     assert "Deletion requested — awaiting admin review" in dashboard.text
+
+
+def test_deletion_reason_is_required_private_and_shown_to_admin():
+    alum = _login("alumni.verified@my.uwi.edu")
+    admin = _login("admin@uwi.edu", "admin-dev")
+    listing_id = _submit(alum["id"], "job", "Reason Required Role")
+    assert client.post(
+        f"/api/admin/listings/{listing_id}/publish",
+        headers=auth_headers(client, admin["id"]),
+    ).status_code == 200
+
+    for reason in (None, "", "   "):
+        payload = {} if reason is None else {"reason": reason}
+        response = client.post(
+            f"/api/boards/listings/{listing_id}/deletion-request",
+            json=payload,
+            headers=auth_headers(client, alum["id"]),
+        )
+        assert response.status_code == 400
+        assert response.json()["detail"] == "deletion reason is required"
+
+    reason = "Role was filled <script>alert(1)</script>"
+    response = _request_deletion(alum["id"], listing_id, reason)
+    assert response.status_code == 200
+    assert response.json()["listing"]["deletion_reason"] == reason
+
+    public_rows = client.get("/api/boards").json()["listings"]
+    public_row = next(row for row in public_rows if row["id"] == listing_id)
+    assert "deletion_reason" not in public_row
+
+    _login("admin@uwi.edu", "admin-dev")
+    page = client.get("/admin/deletions")
+    assert "Reason:" in page.text
+    assert "Role was filled &lt;script&gt;alert(1)&lt;/script&gt;" in page.text
+    assert "<script>alert(1)</script>" not in page.text
+
+    denial = client.post(
+        f"/api/admin/listings/{listing_id}/deletion-request/deny",
+        headers=auth_headers(client, admin["id"]),
+    )
+    assert denial.status_code == 200
+    assert denial.json()["listing"]["deletion_reason"] is None
 
 
 def test_admin_lists_and_denies_deletion_request():

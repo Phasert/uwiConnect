@@ -294,6 +294,10 @@ def test_dashboard_contains_agreed_api_contract_and_feedback(client, monkeypatch
     assert "Revision request sent. The published listing stays unchanged" in page.text
     assert "The listing stays visible until an admin approves it." in page.text
     assert "The listing service may be unavailable." in page.text
+    assert "Why are you requesting deletion?" in page.text
+    assert 'id="confirmation-reason"' in page.text
+    assert "reason: true" in page.text
+    assert "JSON.stringify({ reason: reason })" in page.text
     assert 'data-csrf-token="' in page.text
     assert "data-user-id" not in page.text
     assert "X-User-Id" not in page.text
@@ -507,6 +511,122 @@ const submit = () => ids.editListingForm.listeners.submit({ preventDefault() {} 
 """
     result = subprocess.run(
         ["node", "-e", harness, str(template)],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert result.returncode == 0, result.stderr
+
+
+@pytest.mark.skipif(shutil.which("node") is None, reason="Node.js is required")
+def test_confirmation_dialog_reason_validation_keeps_modal_open():
+    script_path = (
+        Path(__file__).resolve().parents[1] / "app" / "static" / "js" / "confirmation.js"
+    )
+    harness = r"""
+const assert = require('assert');
+const fs = require('fs');
+const vm = require('vm');
+const source = fs.readFileSync(process.argv[1], 'utf8');
+
+function element(id) {
+  const classes = new Set();
+  return {
+    id, value: '', textContent: '', disabled: false, returnValue: '', open: false,
+    listeners: {}, attributes: {}, focused: false,
+    classList: {
+      add: name => classes.add(name),
+      remove: name => classes.delete(name),
+      contains: name => classes.has(name),
+      toggle: (name, force) => force ? classes.add(name) : classes.delete(name)
+    },
+    setAttribute(name, value) { this.attributes[name] = value; },
+    getAttribute(name) { return this.attributes[name] || null; },
+    removeAttribute(name) { delete this.attributes[name]; },
+    addEventListener(name, callback) { this.listeners[name] = callback; },
+    removeEventListener(name, callback) {
+      if (this.listeners[name] === callback) delete this.listeners[name];
+    },
+    focus() { this.focused = true; },
+    showModal() { this.open = true; },
+    close(value) {
+      this.open = false;
+      this.returnValue = value || '';
+      if (this.listeners.close) this.listeners.close();
+    }
+  };
+}
+
+const ids = {};
+[
+  'confirmation-title', 'confirmation-message', 'confirmation-action',
+  'confirmation-reason-group', 'confirmation-reason-label',
+  'confirmation-reason', 'confirmation-reason-error'
+].forEach(id => ids[id] = element(id));
+
+const form = element('confirmation-dialog-form');
+form.querySelector = () => form;
+const dialog = element('confirmation-dialog');
+dialog.querySelector = () => form;
+ids['confirmation-dialog'] = dialog;
+
+global.document = {
+  getElementById: id => ids[id],
+  addEventListener() {}
+};
+vm.runInThisContext(source);
+
+let serverError = '';
+const calls = [];
+async function onConfirm(reason) {
+  calls.push(reason);
+  return serverError ? { ok: false, error: serverError } : { ok: true };
+}
+
+(async () => {
+  const promise = confirmAction('Title', 'Message', 'Confirm', {
+    reason: true,
+    reasonLabel: 'Why are you requesting deletion?',
+    onConfirm
+  });
+  assert.strictEqual(dialog.open, true);
+  assert.strictEqual(
+    ids['confirmation-reason-label'].textContent, 'Why are you requesting deletion?'
+  );
+
+  const submit = () => form.listeners.submit({
+    preventDefault() {}, submitter: { value: 'confirm' }
+  });
+  const tick = () => new Promise(resolve => setTimeout(resolve, 0));
+
+  ids['confirmation-reason'].value = '   ';
+  submit();
+  await tick();
+  assert.strictEqual(dialog.open, true);
+  assert.strictEqual(
+    ids['confirmation-reason-error'].textContent, 'Please provide a reason.'
+  );
+  assert.strictEqual(calls.length, 0);
+
+  ids['confirmation-reason'].value = 'First typed reason';
+  serverError = 'Please provide a reason for requesting deletion.';
+  submit();
+  await tick();
+  assert.strictEqual(dialog.open, true);
+  assert.strictEqual(ids['confirmation-reason'].value, 'First typed reason');
+  assert.strictEqual(ids['confirmation-reason-error'].textContent, serverError);
+  assert.deepStrictEqual(calls, ['First typed reason']);
+
+  serverError = '';
+  submit();
+  await tick();
+  assert.strictEqual(dialog.open, false);
+  assert.strictEqual(dialog.returnValue, 'confirm');
+  assert.strictEqual(await promise, true);
+})().catch(error => { console.error(error); process.exitCode = 1; });
+"""
+    result = subprocess.run(
+        ["node", "-e", harness, str(script_path)],
         capture_output=True,
         text=True,
         check=False,
