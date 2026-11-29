@@ -30,9 +30,9 @@ class RecipientSelectionError(RuntimeError):
     """Raised when an event's audience cannot be resolved for delivery."""
 
 
-def _listing_targets(
+def _published_listing(
     event: NotificationEvent, session: Session
-) -> tuple[str | None, str | None] | None:
+) -> Listing | None:
     if event.event_type != LISTING_PUBLISHED:
         return None
     listing = session.get(Listing, event.listing_id)
@@ -40,7 +40,7 @@ def _listing_targets(
         raise RecipientSelectionError(
             f"listing {event.listing_id} not found for event {event.event_id}"
         )
-    return listing.faculty, listing.department
+    return listing
 
 
 def select_recipients(
@@ -49,6 +49,7 @@ def select_recipients(
     *,
     audience_type: str = "all",
     audience_value: str | None = None,
+    for_bell: bool = False,
 ) -> list[dict[str, Any]]:
     """Return the shared audience for ``event`` as public user dicts.
 
@@ -65,7 +66,9 @@ def select_recipients(
         ):
             raise RecipientSelectionError("campaign audience value is required")
     wanted = normalize_qualification(audience_value)
-    targets = _listing_targets(event, session)
+    listing = _published_listing(event, session)
+    if for_bell and listing is not None and listing.kind == "job" and not listing.faculty:
+        return []
     users = session.exec(
         select(User).where(User.role == "alumni", User.email_verified == 1)
     ).all()
@@ -79,13 +82,23 @@ def select_recipients(
             value = public.get(audience_type)
             if not isinstance(value, str) or normalize_qualification(value) != wanted:
                 continue
-        if targets is not None and not qualifications_match(
-            recipient_faculty=public["faculty"],
-            recipient_department=public["department"],
-            target_faculty=targets[0],
-            target_department=targets[1],
-        ):
-            continue
+        if listing is not None:
+            if for_bell:
+                if listing.kind == "job":
+                    faculty = normalize_qualification(listing.faculty)
+                    department = normalize_qualification(listing.department)
+                    if faculty != "all faculties" and (
+                        normalize_qualification(user.faculty) != faculty
+                        or (department and normalize_qualification(user.department) != department)
+                    ):
+                        continue
+            elif not qualifications_match(
+                recipient_faculty=public["faculty"],
+                recipient_department=public["department"],
+                target_faculty=listing.faculty,
+                target_department=listing.department,
+            ):
+                continue
         recipients.append(public)
     return recipients
 

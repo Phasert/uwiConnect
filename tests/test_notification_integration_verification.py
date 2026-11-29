@@ -226,7 +226,7 @@ def _notification_rows(bound_engine, event_type: str | None = None) -> list[Noti
         return list(session.exec(statement).all())
 
 
-def test_approved_job_and_event_publication_reach_shared_audience(stack) -> None:
+def test_approved_job_and_event_publication_use_bell_and_email_audiences(stack) -> None:
     people = _audience(stack.session)
     captured = RecordingObserver()
     settings = _settings()
@@ -262,8 +262,10 @@ def test_approved_job_and_event_publication_reach_shared_audience(stack) -> None
     )
 
     rows = _notification_rows(stack.engine, LISTING_PUBLISHED)
-    assert {row.user_id for row in rows} == {people.matching.id}
-    assert len(rows) == 2
+    assert {row.user_id for row in rows} == {
+        people.matching.id, people.unqualified.id, people.other_faculty.id
+    }
+    assert len(rows) == 4
 
     inbox = notifications_module.inbox(people.matching.id)
     assert len(inbox) == 2
@@ -280,9 +282,12 @@ def test_approved_job_and_event_publication_reach_shared_audience(stack) -> None
         row["message"] for row in inbox
     }
 
+    for event_only in (people.unqualified, people.other_faculty):
+        assert [row["message"] for row in notifications_module.inbox(event_only.id)] == [
+            "New event on the board: Verified Event"
+        ]
+
     for excluded in (
-        people.unqualified,
-        people.other_faculty,
         people.admin,
         people.unverified,
         people.inactive,

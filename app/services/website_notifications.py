@@ -1,7 +1,6 @@
 """Persist published events as in-app notifications.
 
-Audience selection is delegated to the shared recipient selector so website
-and email delivery apply the same eligibility and qualification rules.
+Audience selection uses the shared recipient selector with bell-specific rules.
 """
 
 from __future__ import annotations
@@ -55,7 +54,7 @@ class WebsiteNotificationObserver:
             )
         else:
             with Session(engine) as session:
-                recipients = select_recipients(event, session)
+                recipients = select_recipients(event, session, for_bell=True)
             recipient_ids = (user["id"] for user in recipients)
 
         created_at = _now()
