@@ -189,13 +189,12 @@ def test_listing_content_is_escaped_and_action_data_round_trips(client, monkeypa
     assert buttons["8"]["event_time"] == event["event_time"]
 
 
-def test_published_listing_views_escape_listing_content():
+def test_published_listing_board_view_escapes_listing_content():
     templates = Path(__file__).resolve().parents[1] / "app" / "templates"
     env = Environment(
         loader=ChoiceLoader([
             DictLoader({
                 "authenticated-base.html": "{% block subpage_content %}{% endblock %}",
-                "base.html": "{% block content %}{% endblock %}",
             }),
             FileSystemLoader(templates),
         ]),
@@ -217,12 +216,8 @@ def test_published_listing_views_escape_listing_content():
     board = env.get_template("app.html").render(
         listings=[job, event], q=payload, kind="", user={"role": "alumni"}
     )
-    landing = env.get_template("landing.html").render(
-        featured_jobs=[job], featured_events=[event], user_logged_in=False
-    )
-    for html in (board, landing):
-        assert "<img src=x onerror=alert(1)>" not in html
-        assert "&lt;img src=x onerror=alert(1)&gt;" in html
+    assert "<img src=x onerror=alert(1)>" not in board
+    assert "&lt;img src=x onerror=alert(1)&gt;" in board
     assert 'value="&lt;img src=x onerror=alert(1)&gt; &amp; &#34;quotes&#34;"' in board
     assert "1 December 2099 at 1:45 p.m." in board
 

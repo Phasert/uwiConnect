@@ -1,4 +1,6 @@
-"""Access control for featured opportunities and board browsing."""
+"""Static landing preview and board browsing access control."""
+
+import re
 
 import pytest
 from fastapi.testclient import TestClient
@@ -16,7 +18,31 @@ from tests.listing_auth_helpers import (
     login,
 )
 
-PREVIEW_MESSAGE = "Sign in or register to explore jobs and events"
+REMOVED_FEATURED_TEXT = (
+    "Featured opportunities",
+    "A snapshot of currently published jobs and events.",
+    "Latest jobs",
+    "Upcoming events",
+    "Sign in or register to explore jobs and events",
+    "No featured job opportunities are available right now.",
+    "No featured events are available right now.",
+    "Browse all jobs",
+    "Browse all events",
+)
+DISTINCTIVE_DETAILS = (
+    "Distinctive Graduate Role",
+    "Only verified alumni may read this description.",
+    "Distinctive Partner",
+    "Mona",
+    "Engineering",
+    "2099-12-31",
+)
+SAMPLE_PREVIEW_TEXT = (
+    "Junior Software Developer",
+    "Example Technology Ltd.",
+    "Alumni Career Networking Evening",
+    "These examples are for illustration only and are not real opportunities.",
+)
 
 
 def setup_module() -> None:
@@ -47,26 +73,35 @@ def _publish_distinctive() -> None:
     ).get("ok")
 
 
-def test_anonymous_landing_shows_preview_without_listing_details():
+def _assert_landing_has_no_featured_content(html):
+    assert 'id="featured"' not in html
+    for text in REMOVED_FEATURED_TEXT:
+        assert text not in html
+
+
+def _assert_static_preview_present(html):
+    assert 'id="explore-board"' in html
+    for text in SAMPLE_PREVIEW_TEXT:
+        assert text in html
+    assert html.count(">Example</span>") == 2
+
+
+def test_anonymous_landing_omits_featured_content_and_listing_details():
     _publish_distinctive()
 
     page = TestClient(app).get("/")
 
     assert page.status_code == 200
-    assert "Featured opportunities" in page.text
-    assert PREVIEW_MESSAGE in page.text
-    for detail in (
-        "Distinctive Graduate Role",
-        "Distinctive Partner",
-        "Mona",
-        "Engineering",
-        "2099-12-31",
-    ):
+    _assert_landing_has_no_featured_content(page.text)
+    _assert_static_preview_present(page.text)
+    assert re.search(r'href="[^"]*/login">Sign in</a>', page.text)
+    assert re.search(r'href="[^"]*/register">Join UWI Connect</a>', page.text)
+    for detail in DISTINCTIVE_DETAILS:
         assert detail not in page.text
     assert "/api/boards" not in page.text
 
 
-def test_verified_alumni_sees_real_featured_opportunities():
+def test_verified_alumni_keeps_board_access_without_landing_features():
     _publish_distinctive()
     client = TestClient(app)
     login(client, VERIFIED_ALUMNI_EMAIL, VERIFIED_ALUMNI_PASSWORD)
@@ -74,9 +109,12 @@ def test_verified_alumni_sees_real_featured_opportunities():
     page = client.get("/")
 
     assert page.status_code == 200
-    assert "Distinctive Graduate Role" in page.text
-    assert "Distinctive Partner" in page.text
-    assert PREVIEW_MESSAGE not in page.text
+    _assert_landing_has_no_featured_content(page.text)
+    _assert_static_preview_present(page.text)
+    for detail in DISTINCTIVE_DETAILS:
+        assert detail not in page.text
+    assert ">Browse jobs</a>" in page.text
+    assert ">Explore events</a>" in page.text
     assert client.get("/api/boards").status_code == 200
 
 
@@ -87,19 +125,25 @@ def test_verified_alumni_sees_real_featured_opportunities():
         ("admin@uwi.edu", "admin-dev", 403),
     ],
 )
-def test_ineligible_accounts_see_preview_and_cannot_browse(email, password, status):
+def test_ineligible_accounts_see_no_featured_content_and_cannot_browse(
+    email, password, status
+):
     _publish_distinctive()
     client = TestClient(app)
     if email == "alumni.pending@gmail.com":
-        client.cookies.set("access_token", create_access_token({"sub": str(_user_id(email))}))
+        client.cookies.set(
+            "access_token", create_access_token({"sub": str(_user_id(email))})
+        )
     else:
         login(client, email, password)
 
     page = client.get("/")
 
     assert page.status_code == 200
-    assert PREVIEW_MESSAGE in page.text
-    assert "Distinctive Graduate Role" not in page.text
+    _assert_landing_has_no_featured_content(page.text)
+    _assert_static_preview_present(page.text)
+    for detail in DISTINCTIVE_DETAILS:
+        assert detail not in page.text
     assert client.get("/api/boards").status_code == status
     assert client.get("/app").status_code == status
 
@@ -108,7 +152,7 @@ def test_ineligible_accounts_see_preview_and_cannot_browse(email, password, stat
     ("account_active", "account_revoked"),
     [(False, False), (True, True)],
 )
-def test_inaccessible_account_loses_featured_and_board_access(
+def test_inaccessible_account_loses_landing_features_and_board_access(
     account_active, account_revoked
 ):
     _publish_distinctive()
@@ -127,8 +171,10 @@ def test_inaccessible_account_loses_featured_and_board_access(
         page = client.get("/")
 
         assert page.status_code == 200
-        assert PREVIEW_MESSAGE in page.text
-        assert "Distinctive Graduate Role" not in page.text
+        _assert_landing_has_no_featured_content(page.text)
+        _assert_static_preview_present(page.text)
+        for detail in DISTINCTIVE_DETAILS:
+            assert detail not in page.text
         assert client.get("/api/boards").status_code == 401
         assert client.get("/app").status_code == 401
     finally:
