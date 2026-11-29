@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% from "partials/flash_messages.html" import flash_messages with context %}
 
 {% block content %}
 <div class="app-shell">
@@ -33,12 +34,7 @@
   </header>
   {% block page_hero %}{% endblock %}
   <main class="app-main">
-    {% for message in get_flashed_messages(request) %}
-    <div class="alert alert-{{ message.type }}{% if review_page %} alert-dismissible{% endif %}" role="alert">
-      {{ message.message }}
-      {% if review_page %}<button type="button" class="btn-close" data-bs-dismiss="alert" aria-label="Dismiss message"></button>{% endif %}
-    </div>
-    {% endfor %}
+    {{ flash_messages(review_page|default(false)) }}
     {% block subpage_content %}{% endblock %}
   </main>
 </div>

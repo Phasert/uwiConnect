@@ -180,6 +180,45 @@ def audience_options() -> dict[str, list[str]]:
     }
 
 
+def audience_options_by_faculty() -> dict[str, list[str]]:
+    """Department choices grouped by the faculty they belong to."""
+    with Session(engine) as session:
+        rows = session.exec(
+            select(User.faculty, User.department).where(User.role == "alumni")
+        ).all()
+    faculty_labels: dict[str, str] = {}
+    departments: dict[str, dict[str, str]] = {}
+    for faculty, department in rows:
+        faculty_key = normalize_qualification(faculty)
+        if faculty_key is None or faculty is None:
+            continue
+        faculty_labels.setdefault(faculty_key, faculty.strip())
+        department_key = normalize_qualification(department)
+        if department_key is None or department is None:
+            continue
+        departments.setdefault(faculty_key, {}).setdefault(
+            department_key, department.strip()
+        )
+    return {
+        faculty_labels[key]: sorted(values.values(), key=str.casefold)
+        for key, values in departments.items()
+        if key in faculty_labels
+    }
+
+
+def department_belongs_to_faculty(faculty: str, department: str) -> bool:
+    """Check a department against the choices for the selected faculty."""
+    wanted = normalize_qualification(department)
+    if wanted is None:
+        return False
+    return any(
+        normalize_qualification(option) == wanted
+        for faculty_label, options in audience_options_by_faculty().items()
+        if normalize_qualification(faculty_label) == normalize_qualification(faculty)
+        for option in options
+    )
+
+
 def _validate_campaign_audience(
     audience_type: str, audience_value: str | None
 ) -> tuple[str | None, str | None]:

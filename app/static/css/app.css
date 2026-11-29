@@ -625,6 +625,16 @@ a {
   border-left-color: var(--brand-info);
 }
 
+.flash-alert {
+  overflow-wrap: anywhere;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .flash-alert.fade {
+    transition: none !important;
+  }
+}
+
 /* —— App shell (slim topbar) —— */
 .app-shell {
   --app-navy: #102b4e;

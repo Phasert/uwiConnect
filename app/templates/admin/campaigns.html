@@ -2,9 +2,20 @@
 {% from "partials/admin_macros.html" import admin_page_header, admin_action_script with context %}
 {% block title %}Manage campaigns · Admin · UWI Connect{% endblock %}
 
+{% macro friendly_date(value) -%}
+  {%- if value and value|length >= 10 -%}
+    {%- set year = value[:4] -%}
+    {%- set month_number = value[5:7]|int -%}
+    {%- set day = value[8:10]|int -%}
+    {%- set months = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"] -%}
+    {{ day }} {{ months[month_number - 1] }} {{ year|e }}
+  {%- else -%}
+    {{ (value or '')|e }}
+  {%- endif -%}
+{%- endmacro %}
+
 {% block external_css %}
 {{ super() }}
-<link href="{{ url_for('static', path='css/boards.css') }}?v=2" rel="stylesheet">
 <link href="{{ url_for('static', path='css/admin-dashboard.css') }}" rel="stylesheet">
 {% endblock %}
 
@@ -13,23 +24,15 @@
 {% endblock %}
 
 {% block subpage_content %}
-<div class="admin-dashboard">
+<div class="admin-dashboard campaigns-page" id="campaigns">
 
-<div class="d-flex flex-wrap gap-2 mb-3">
-  <a class="btn btn-sm btn-primary" href="{{ url_for('admin_new_campaign_view') }}">New campaign</a>
-</div>
+  <div class="d-flex flex-wrap gap-2 mb-3">
+    <a class="btn btn-sm btn-primary" href="{{ url_for('admin_new_campaign_view') }}">New campaign</a>
+  </div>
 
-<section class="card" id="campaigns" aria-labelledby="campaignHeading">
-  <div class="card-body">
-    <h2 id="campaignHeading" class="h5">Campaign management</h2>
-    <div class="alert alert-info small" role="note">
-      Campaign status reflects successful website notification delivery to eligible verified alumni.
-      If notification email is enabled, email delivery is attempted on a best-effort basis and email
-      failures alone do not trigger campaign retries. A “Sent” status does not guarantee delivery
-      to an inbox; per-recipient email preferences are not currently available.
-    </div>
-
-    <form method="get" action="{{ url_for('admin_campaigns_view') }}" class="row g-2 align-items-end mb-3" aria-label="Filter campaigns">
+  <section class="campaigns-filter-panel" aria-labelledby="campaignHeading">
+    <h2 id="campaignHeading" class="campaigns-filter-title">Campaign management</h2>
+    <form method="get" action="{{ url_for('admin_campaigns_view') }}" class="row g-2 align-items-end" aria-label="Filter campaigns">
       <div class="col-12 col-md-4">
         <label class="form-label small mb-1" for="campaignQ">Search title or message</label>
         <input class="form-control form-control-sm" id="campaignQ" name="q" type="search" value="{{ filters.q | e }}" placeholder="Search campaigns">
@@ -59,104 +62,201 @@
       </div>
     </form>
 
-    <p class="small text-body-secondary mb-3" role="status">{{ result_count }} result{% if result_count != 1 %}s{% endif %}{% if filters.q or filters.status %} matching current filters{% endif %}.</p>
+    <p class="small text-body-secondary mb-0" role="status">{{ result_count }} result{% if result_count != 1 %}s{% endif %}{% if filters.q or filters.status %} matching current filters{% endif %}.</p>
+  </section>
 
-    {% if campaigns %}
-    <div class="boards-page campaign-boards">
-      <div class="board-grid">
-        {% for campaign in campaigns %}
-        {% set is_new = new_campaign_id and campaign.id == new_campaign_id %}
-        {% if campaign.audience_type == 'faculty' %}
-        {% set audience_label = 'Faculty: ' ~ (campaign.audience_value or '') %}
-        {% elif campaign.audience_type == 'department' %}
-        {% set audience_label = 'Department: ' ~ (campaign.audience_value or '') %}
-        {% elif campaign.audience_type == 'all' or campaign.audience_type is not defined %}
-        {% set audience_label = 'All eligible alumni' %}
+  {% if campaigns %}
+  <div class="campaigns-list">
+    {% for campaign in campaigns %}
+    {% set is_new = new_campaign_id and campaign.id == new_campaign_id %}
+    {% if campaign.audience_type == 'faculty' %}
+    {% set audience_label = 'Faculty: ' ~ (campaign.audience_value or '') %}
+    {% elif campaign.audience_type == 'department' %}
+    {% set audience_label = 'Department: ' ~ (campaign.audience_value or '') %}
+    {% elif campaign.audience_type == 'all' or campaign.audience_type is not defined %}
+    {% set audience_label = 'All eligible alumni' %}
+    {% else %}
+    {% set audience_label = 'Invalid audience' %}
+    {% endif %}
+    {% if campaign.audience_type == 'all' or campaign.audience_type is not defined %}
+    {% set audience_badge = 'bg-primary' %}
+    {% elif campaign.audience_type in ('faculty', 'department') %}
+    {% set audience_badge = 'bg-info text-dark' %}
+    {% else %}
+    {% set audience_badge = 'bg-secondary' %}
+    {% endif %}
+    <article class="campaign-card{% if is_new %} is-new{% endif %}" id="campaign-{{ campaign.id }}" data-campaign-id="{{ campaign.id }}">
+      <header class="campaign-card-header">
+        <h3 class="campaign-card-title">{{ campaign.subject | e }}</h3>
+        <div class="campaign-card-status">
+          {% if campaign.status == 'draft' %}
+          <span class="badge bg-secondary">Draft</span>
+          {% elif campaign.status == 'scheduled' %}
+          <span class="badge bg-info text-dark">Scheduled</span>
+          {% elif campaign.status == 'sending' %}
+          <span class="badge bg-warning text-dark">Sending</span>
+          {% elif campaign.status == 'sent' %}
+          <span class="badge bg-success">Sent</span>
+          {% else %}
+          <span class="badge bg-secondary">{{ campaign.status | capitalize | e }}</span>
+          {% endif %}
+          {% if is_new %}<span class="badge bg-primary">New</span>{% endif %}
+        </div>
+      </header>
+
+      <div class="campaign-card-body">
+        <p class="campaign-card-audience">
+          <span class="campaign-card-label">Audience</span>
+          <span class="badge {{ audience_badge }}" title="#{{ campaign.id }} · {{ audience_label | e }}">{{ audience_label | e }}</span>
+        </p>
+        <p class="campaign-preview">{{ (campaign.body or '') | truncate(140, True) | e }}</p>
+        <p class="campaign-card-meta">
+          {% if campaign.created_at %}<span>Created <time datetime="{{ campaign.created_at | e }}">{{ friendly_date(campaign.created_at) }}</time></span>{% endif %}
+          {% if campaign.scheduled_at %}<span>Scheduled <time datetime="{{ campaign.scheduled_at | e }}">{{ friendly_date(campaign.scheduled_at) }}</time></span>{% endif %}
+          {% if campaign.sent_at %}<span>Sent <time datetime="{{ campaign.sent_at | e }}">{{ friendly_date(campaign.sent_at) }}</time></span>{% endif %}
+        </p>
+      </div>
+
+      <footer class="campaign-card-footer">
+        <details class="campaign-message-details">
+          <summary class="btn btn-sm btn-outline-primary">View full message</summary>
+          <div class="campaign-message-full small text-body-secondary">{{ campaign.body | e }}</div>
+        </details>
+
+        {% if campaign.status == 'draft' %}
+        <div class="submission-actions campaign-card-actions d-flex flex-wrap align-items-center gap-2" data-campaign-actions>
+          <form method="post" action="{{ url_for('admin_send_campaign', campaign_id=campaign.id) }}{{ filter_query }}" data-admin-action data-campaign-send>
+            <input type="hidden" name="csrf_token" value="{{ get_csrf_token(request)|e }}">
+            <button type="submit" class="btn btn-sm btn-primary">Send now</button>
+          </form>
+          <button type="button" class="btn btn-sm btn-outline-primary" id="campaignScheduleToggle-{{ campaign.id }}" data-schedule-toggle aria-expanded="false" aria-controls="campaignSchedulePanel-{{ campaign.id }}">Schedule</button>
+        </div>
         {% else %}
-        {% set audience_label = 'Invalid audience' %}
+        <span class="text-body-secondary small">No actions available</span>
         {% endif %}
-        <article class="card h-100 campaign-card{% if is_new %} border-primary{% endif %}" id="campaign-{{ campaign.id }}" data-campaign-id="{{ campaign.id }}">
-          <div class="board-card-layout">
-            <div class="board-card-media">
-              <svg class="campaign-mark" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                <rect x="3" y="5" width="18" height="14" rx="2"></rect>
-                <path d="m3.5 6.5 8.5 6 8.5-6"></path>
-              </svg>
+      </footer>
+
+      {% if campaign.status == 'draft' %}
+      <section class="campaign-schedule-panel" id="campaignSchedulePanel-{{ campaign.id }}" data-schedule-panel role="region" aria-labelledby="campaignScheduleTitle-{{ campaign.id }}" hidden>
+        <h4 class="campaign-schedule-title" id="campaignScheduleTitle-{{ campaign.id }}">Schedule campaign</h4>
+        <form method="post" action="{{ url_for('admin_schedule_campaign', campaign_id=campaign.id) }}{{ filter_query }}" class="campaign-schedule-form" data-admin-action data-schedule-form>
+          <input type="hidden" name="csrf_token" value="{{ get_csrf_token(request)|e }}">
+          <div class="campaign-schedule-controls">
+            <div class="campaign-schedule-field">
+              <label class="form-label small mb-1" for="scheduleAt{{ campaign.id }}">Date and time (local time)</label>
+              <input class="form-control form-control-sm" type="datetime-local" id="scheduleAt{{ campaign.id }}" data-schedule-input>
+              <input type="hidden" name="scheduled_at">
             </div>
-            <div class="board-card-info">
-              <div class="board-card-meta">
-                {% if campaign.status == 'draft' %}
-                <span class="badge bg-secondary">Draft</span>
-                {% elif campaign.status == 'scheduled' %}
-                <span class="badge bg-info text-dark">Scheduled</span>
-                {% elif campaign.status == 'sending' %}
-                <span class="badge bg-warning text-dark">Sending</span>
-                {% elif campaign.status == 'sent' %}
-                <span class="badge bg-success">Sent</span>
-                {% else %}
-                <span class="badge bg-light text-dark">{{ campaign.status | capitalize | e }}</span>
-                {% endif %}
-                <span class="board-card-category" title="#{{ campaign.id }} · {{ audience_label | e }}">#{{ campaign.id }} · {{ audience_label | e }}</span>
-                {% if is_new %}<span class="badge text-bg-primary">New</span>{% endif %}
-              </div>
-
-              <h3 class="board-card-title">{{ campaign.subject | e }}</h3>
-              <p class="board-card-preview">{{ (campaign.body or '') | truncate(140, True) | e }}</p>
-
-              <details class="campaign-message-details">
-                <summary>View full message</summary>
-                <div class="campaign-message-full small text-body-secondary">{{ campaign.body | e }}</div>
-              </details>
-
-              {% if campaign.scheduled_at or campaign.sent_at %}
-              <div class="campaign-card-timestamps small text-body-secondary mt-2">
-                {% if campaign.scheduled_at %}<div>Scheduled: <time datetime="{{ campaign.scheduled_at | e }}">{{ campaign.scheduled_at | e }}</time></div>{% endif %}
-                {% if campaign.sent_at %}<div>Sent: <time datetime="{{ campaign.sent_at | e }}">{{ campaign.sent_at | e }}</time></div>{% endif %}
-              </div>
-              {% endif %}
-
-              <div class="board-card-footer">
-                {% if campaign.created_at %}
-                <span class="board-posted">Created <time datetime="{{ campaign.created_at | e }}">{{ campaign.created_at | e }}</time></span>
-                {% endif %}
-                <div class="campaign-card-actions">
-                  {% if campaign.status == 'draft' %}
-                  <form method="post" action="{{ url_for('admin_send_campaign', campaign_id=campaign.id) }}{{ filter_query }}" data-admin-action>
-                    <input type="hidden" name="csrf_token" value="{{ get_csrf_token(request)|e }}">
-                    <button type="submit" class="btn btn-sm btn-success">Send now</button>
-                  </form>
-                  <form method="post" action="{{ url_for('admin_schedule_campaign', campaign_id=campaign.id) }}{{ filter_query }}" data-admin-action data-schedule-form>
-                    <input type="hidden" name="csrf_token" value="{{ get_csrf_token(request)|e }}">
-                    <label class="visually-hidden" for="scheduleAt{{ campaign.id }}">Schedule for campaign #{{ campaign.id }}</label>
-                    <input class="form-control form-control-sm" type="datetime-local" id="scheduleAt{{ campaign.id }}" data-schedule-input aria-label="Schedule for campaign #{{ campaign.id }}" />
-                    <input type="hidden" name="scheduled_at" />
-                    <button type="submit" class="btn btn-sm btn-outline-primary">Schedule</button>
-                  </form>
-                  {% else %}
-                  <span class="text-body-secondary small">No actions available</span>
-                  {% endif %}
-                </div>
-              </div>
+            <div class="campaign-schedule-buttons">
+              <button type="submit" class="btn btn-sm btn-primary">Confirm schedule</button>
+              <button type="button" class="btn btn-sm btn-outline-secondary" data-schedule-cancel>Cancel</button>
             </div>
           </div>
-        </article>
-        {% endfor %}
-      </div>
-    </div>
-    {% else %}
-    <div class="alert alert-info mb-0" role="status">
-      {% if filters.q or filters.status %}
-      No matching results. <a href="{{ url_for('admin_campaigns_view') }}">Reset filters</a>.
-      {% else %}
-      No campaigns have been created yet.
+        </form>
+      </section>
       {% endif %}
-    </div>
+    </article>
+    {% endfor %}
+  </div>
+  {% else %}
+  <div class="alert alert-info" role="status">
+    {% if filters.q or filters.status %}
+    No matching results. <a href="{{ url_for('admin_campaigns_view') }}">Reset filters</a>.
+    {% else %}
+    No campaigns have been created yet.
     {% endif %}
   </div>
-</section>
+  {% endif %}
 </div>
 {% endblock %}
 
 {% block subpage_scripts %}
 {{ admin_action_script(schedule=true) }}
+<script>
+(function () {
+  const storageKey = 'uwiconnect.pendingCampaignSchedule';
+
+  function setScheduleOpen(card, open, restoreFocus) {
+    const toggle = card.querySelector('[data-schedule-toggle]');
+    const panel = card.querySelector('[data-schedule-panel]');
+    if (!toggle || !panel) {
+      return;
+    }
+    const actions = card.querySelector('[data-campaign-actions]');
+    const sendForm = card.querySelector('[data-campaign-send]');
+    panel.hidden = !open;
+    toggle.setAttribute('aria-expanded', open ? 'true' : 'false');
+    if (actions) {
+      actions.hidden = open;
+    }
+    if (sendForm) {
+      sendForm.hidden = open;
+    }
+    toggle.hidden = open;
+    card.dataset.scheduleOpen = open ? 'true' : 'false';
+    if (open) {
+      const input = panel.querySelector('input[data-schedule-input]');
+      if (input) {
+        input.focus();
+      }
+    } else if (restoreFocus) {
+      toggle.focus();
+    }
+  }
+
+  document.querySelectorAll('[data-schedule-toggle]').forEach(function (toggle) {
+    const card = toggle.closest('article[data-campaign-id]');
+    toggle.addEventListener('click', function () {
+      setScheduleOpen(card, true, false);
+    });
+  });
+
+  document.querySelectorAll('[data-schedule-cancel]').forEach(function (button) {
+    button.addEventListener('click', function (event) {
+      event.preventDefault();
+      const form = button.closest('form[data-schedule-form]');
+      const card = button.closest('article[data-campaign-id]');
+      if (form) {
+        form.reset();
+      }
+      if (card) {
+        setScheduleOpen(card, false, true);
+      }
+    });
+  });
+
+  document.querySelectorAll('form[data-schedule-form]').forEach(function (form) {
+    form.addEventListener('submit', function () {
+      const card = form.closest('article[data-campaign-id]');
+      const input = form.querySelector('input[data-schedule-input]');
+      if (!card || !input) {
+        return;
+      }
+      try {
+        sessionStorage.setItem(storageKey, JSON.stringify({
+          campaignId: card.dataset.campaignId,
+          value: input.value
+        }));
+      } catch (error) {}
+    });
+  });
+
+  let pending = null;
+  try {
+    pending = JSON.parse(sessionStorage.getItem(storageKey) || 'null');
+    sessionStorage.removeItem(storageKey);
+  } catch (error) {}
+  if (pending && /^\d+$/.test(String(pending.campaignId))) {
+    const card = document.querySelector('article[data-campaign-id="' + String(pending.campaignId) + '"]');
+    const hasError = document.querySelector('.alert-danger');
+    if (card && hasError) {
+      const input = card.querySelector('input[data-schedule-input]');
+      if (input && typeof pending.value === 'string') {
+        input.value = pending.value;
+      }
+      setScheduleOpen(card, true, false);
+    }
+  }
+})();
+</script>
 {% endblock %}

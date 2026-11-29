@@ -1,0 +1,10 @@
+{% macro flash_messages(dismiss_review_alerts=false, extra_class="") %}
+{% for message in get_flashed_messages(request) %}
+{% set is_success = message.type == 'success' %}
+{% set dismissible = is_success or dismiss_review_alerts %}
+<div class="alert alert-{{ message.type }}{% if extra_class %} {{ extra_class }}{% endif %}{% if dismissible %} alert-dismissible{% endif %}{% if is_success %} flash-alert fade show{% endif %}" role="alert"{% if is_success %} data-flash-success data-flash-delay="7000"{% endif %}>
+  <span class="flash-alert-text">{{ message.message }}</span>
+  {% if dismissible %}<button type="button" class="btn-close" data-bs-dismiss="alert" aria-label="{{ 'Dismiss notification' if is_success else 'Dismiss message' }}"></button>{% endif %}
+</div>
+{% endfor %}
+{% endmacro %}
