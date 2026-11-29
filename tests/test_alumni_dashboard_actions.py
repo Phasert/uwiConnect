@@ -291,6 +291,7 @@ def test_dashboard_contains_agreed_api_contract_and_feedback(client, monkeypatch
     assert "The listing service may be unavailable." in page.text
     assert "Why are you requesting deletion?" in page.text
     assert 'id="confirmation-reason"' in page.text
+    assert 'id="confirmation-reason-required"' in page.text
     assert "reason: true" in page.text
     assert "JSON.stringify({ reason: reason })" in page.text
     assert 'data-csrf-token="' in page.text
@@ -556,7 +557,7 @@ const ids = {};
 [
   'confirmation-title', 'confirmation-message', 'confirmation-action',
   'confirmation-reason-group', 'confirmation-reason-label',
-  'confirmation-reason', 'confirmation-reason-error'
+  'confirmation-reason-required', 'confirmation-reason', 'confirmation-reason-error'
 ].forEach(id => ids[id] = element(id));
 
 const form = element('confirmation-dialog-form');
@@ -579,6 +580,7 @@ async function onConfirm(reason) {
 }
 
 (async () => {
+  ids['confirmation-reason-required'].classList.add('d-none');
   const promise = confirmAction('Title', 'Message', 'Confirm', {
     reason: true,
     reasonLabel: 'Why are you requesting deletion?',
@@ -587,6 +589,9 @@ async function onConfirm(reason) {
   assert.strictEqual(dialog.open, true);
   assert.strictEqual(
     ids['confirmation-reason-label'].textContent, 'Why are you requesting deletion?'
+  );
+  assert.strictEqual(
+    ids['confirmation-reason-required'].classList.contains('d-none'), false
   );
 
   const submit = () => form.listeners.submit({
