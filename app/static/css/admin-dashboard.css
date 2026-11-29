@@ -381,6 +381,19 @@ a.admin-summary-card:focus-visible,
   margin-top: 1rem;
 }
 
+.campaign-card .board-card-layout {
+  min-height: 0;
+}
+
+.campaign-card .board-card-media {
+  min-height: 120px;
+}
+
+.campaign-card .board-card-title,
+.campaign-card .board-card-preview {
+  min-height: 0;
+}
+
 .campaign-mark {
   width: 52px;
   height: 52px;
@@ -391,6 +404,7 @@ a.admin-summary-card:focus-visible,
   align-items: center;
   flex-direction: row;
   flex-wrap: wrap;
+  margin-top: 0.75rem;
 }
 
 .campaign-card-actions {

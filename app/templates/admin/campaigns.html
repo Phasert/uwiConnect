@@ -115,8 +115,6 @@
               <div class="board-card-footer">
                 {% if campaign.created_at %}
                 <span class="board-posted">Created <time datetime="{{ campaign.created_at | e }}">{{ campaign.created_at | e }}</time></span>
-                {% else %}
-                <span></span>
                 {% endif %}
                 <div class="campaign-card-actions">
                   {% if campaign.status == 'draft' %}

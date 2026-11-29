@@ -175,6 +175,9 @@ CAMPAIGN_FORM_DEFAULTS = {
     "audience_type": "all",
     "faculty": "",
     "department": "",
+    "campaign_action": "draft",
+    "scheduled_at": "",
+    "schedule_at_local": "",
 }
 
 
@@ -521,14 +524,21 @@ async def admin_create_campaign(
     audience_type: str = Form(default="all"),
     faculty: str = Form(default=""),
     department: str = Form(default=""),
+    campaign_action: str = Form(default="draft"),
+    scheduled_at: str = Form(default=""),
+    schedule_at_local: str = Form(default=""),
 ):
     filters = _campaign_filter_state(request)
+    action = campaign_action if campaign_action in {"draft", "send", "schedule"} else "draft"
     form_values = {
         "subject": subject,
         "body": body,
         "audience_type": audience_type,
         "faculty": faculty,
         "department": department,
+        "campaign_action": action,
+        "scheduled_at": scheduled_at,
+        "schedule_at_local": schedule_at_local,
     }
 
     if not subject.strip() or not body.strip():
@@ -578,11 +588,39 @@ async def admin_create_campaign(
         )
 
     campaign = result["campaign"]
-    flash(
-        request,
-        f'Campaign draft created: {campaign["subject"]} (campaign #{campaign["id"]}).',
-        "success",
-    )
+    campaign_label = f'{campaign["subject"]} (campaign #{campaign["id"]})'
+    if action == "send":
+        sent = campaigns.send_campaign(user.id, campaign["id"])
+        if sent.get("ok"):
+            flash(
+                request,
+                f"Campaign sent: {campaign_label}. Eligible alumni receive website notifications; enabled email delivery is best-effort and does not confirm inbox receipt.",
+                "success",
+            )
+        else:
+            flash(
+                request,
+                sent.get("error", "The campaign could not be sent."),
+                "danger",
+            )
+    elif action == "schedule":
+        scheduled = campaigns.schedule_campaign(
+            user.id, campaign["id"], scheduled_at=scheduled_at
+        )
+        if scheduled.get("ok"):
+            flash(
+                request,
+                f'Campaign scheduled for {scheduled["campaign"]["scheduled_at"]} (UTC): {campaign_label}.',
+                "success",
+            )
+        else:
+            error = scheduled.get("error", "The campaign could not be scheduled.")
+            if error == "scheduled_at is required":
+                error = "Choose a date and time for the campaign."
+            flash(request, error, "danger")
+    else:
+        flash(request, f"Campaign draft created: {campaign_label}.", "success")
+
     return _campaign_redirect(request, filters, campaign["id"])
 
 

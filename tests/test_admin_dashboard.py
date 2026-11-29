@@ -564,7 +564,12 @@ def test_each_subpage_renders_only_relevant_management_content(
     creation_html = admin_client.get("/admin/campaigns/new").text
     assert "campaign-card" not in creation_html
     assert 'href="http://testserver/admin/campaigns"' in creation_html
-    assert "Back to admin overview" in creation_html
+    assert "← Back to admin dashboard" in creation_html
+    assert "Back to admin overview" not in creation_html
+    assert 'name="campaign_action" value="draft"' in creation_html
+    assert 'name="campaign_action" value="send"' in creation_html
+    assert 'name="campaign_action" value="schedule"' in creation_html
+    assert 'id="campaignScheduleAt" name="schedule_at_local"' in creation_html
 
 
 def test_empty_states_render(admin_client, monkeypatch):
@@ -838,8 +843,12 @@ def test_new_campaign_page_has_form_without_existing_campaigns(admin_client):
     assert '<select class="form-select" id="campaignDepartment" name="department">' in page.text
     assert "clearInactiveAudienceValues" in page.text
     assert "Create draft" in page.text
+    assert "Send now" in page.text
+    assert "Schedule" in page.text
+    assert 'id="campaignScheduleAt" name="schedule_at_local"' in page.text
     assert 'href="http://testserver/admin/campaigns"' in page.text
-    assert "Back to admin overview" in page.text
+    assert "← Back to admin dashboard" in page.text
+    assert "Back to admin overview" not in page.text
     assert "Should not appear" not in page.text
     assert "campaign-card" not in page.text
     assert 'name="q"' not in page.text
@@ -1145,6 +1154,101 @@ def test_admin_schedules_campaign_with_utc_timestamp(admin_client):
     page = admin_client.get("/admin/campaigns")
     assert "Scheduled" in page.text
     assert "2099-06-15T10:00:00+00:00" in page.text
+
+
+def test_campaign_can_be_sent_directly_from_creation_page(admin_client):
+    with isolate_publisher():
+        register_website_observer()
+        response = admin_client.post(
+            "/admin/campaigns",
+            data={
+                "subject": "Instant campaign",
+                "body": "Send without the draft step",
+                "campaign_action": "send",
+            },
+            follow_redirects=False,
+        )
+
+    assert response.status_code == 303
+    assert "created=" in response.headers["location"]
+    row = next(
+        row for row in campaigns.list_campaigns() if row["subject"] == "Instant campaign"
+    )
+    assert row["status"] == "sent"
+    page = admin_client.get(response.headers["location"])
+    assert "Campaign sent: Instant campaign" in page.text
+    assert "campaign-card border-primary" in page.text
+
+
+def test_campaign_can_be_scheduled_directly_from_creation_page(admin_client):
+    response = admin_client.post(
+        "/admin/campaigns",
+        data={
+            "subject": "Scheduled from creation",
+            "body": "Pick a time before creating",
+            "campaign_action": "schedule",
+            "schedule_at_local": "2099-06-15T10:00",
+            "scheduled_at": "2099-06-15T10:00:00Z",
+        },
+        follow_redirects=False,
+    )
+
+    assert response.status_code == 303
+    row = next(
+        row
+        for row in campaigns.list_campaigns()
+        if row["subject"] == "Scheduled from creation"
+    )
+    assert row["status"] == "scheduled"
+    assert row["scheduled_at"] == "2099-06-15T10:00:00+00:00"
+    page = admin_client.get(response.headers["location"])
+    assert "Campaign scheduled for 2099-06-15T10:00:00+00:00 (UTC)" in page.text
+    assert "Scheduled" in page.text
+
+
+def test_creation_validation_preserves_delivery_choice(admin_client):
+    response = admin_client.post(
+        "/admin/campaigns",
+        data={
+            "subject": "",
+            "body": "Preserved body",
+            "campaign_action": "schedule",
+            "schedule_at_local": "2099-06-15T10:00",
+            "scheduled_at": "2099-06-15T10:00:00Z",
+        },
+        follow_redirects=False,
+    )
+
+    assert response.status_code == 400
+    assert "Campaign title and message are required." in response.text
+    assert "Preserved body" in response.text
+    assert 'value="2099-06-15T10:00"' in response.text
+    assert 'name="scheduled_at" value="2099-06-15T10:00:00Z"' in response.text
+    assert 'name="campaign_action" value="schedule"' in response.text
+
+
+def test_direct_schedule_without_time_keeps_draft_and_reports_error(admin_client):
+    response = admin_client.post(
+        "/admin/campaigns",
+        data={
+            "subject": "Schedule needs time",
+            "body": "Missing timestamp",
+            "campaign_action": "schedule",
+            "schedule_at_local": "",
+            "scheduled_at": "",
+        },
+        follow_redirects=False,
+    )
+
+    assert response.status_code == 303
+    row = next(
+        row
+        for row in campaigns.list_campaigns()
+        if row["subject"] == "Schedule needs time"
+    )
+    assert row["status"] == "draft"
+    page = admin_client.get(response.headers["location"])
+    assert "Choose a date and time for the campaign." in page.text
 
 
 def test_schedule_rejects_timestamp_without_timezone(admin_client):

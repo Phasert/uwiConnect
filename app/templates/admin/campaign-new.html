@@ -1,5 +1,5 @@
 {% extends "authenticated-base.html" %}
-{% from "partials/admin_macros.html" import admin_page_header, admin_action_script with context %}
+{% from "partials/admin_macros.html" import admin_page_header with context %}
 {% block title %}New campaign · Admin · UWI Connect{% endblock %}
 
 {% block external_css %}
@@ -9,16 +9,15 @@
 
 {% block subpage_content %}
 <div class="admin-dashboard">
-{{ admin_page_header("New campaign", "Create a campaign draft for eligible alumni.") }}
+{{ admin_page_header("New campaign", "Create, send, or schedule a campaign for eligible alumni.") }}
 
 <div class="d-flex flex-wrap gap-2 mb-3">
   <a class="btn btn-sm btn-outline-primary" href="{{ url_for('admin_campaigns_view') }}">Manage campaigns</a>
-  <a class="btn btn-sm btn-outline-secondary" href="{{ url_for('admin_home_view') }}">Back to admin overview</a>
 </div>
 
 <section class="card admin-panel" id="campaignForm" aria-labelledby="campaignFormHeading">
   <div class="card-body">
-    <h2 id="campaignFormHeading" class="h5">Create campaign draft</h2>
+    <h2 id="campaignFormHeading" class="h5">Campaign details</h2>
     <div class="alert alert-info small" role="note">
       Campaign status reflects successful website notification delivery to eligible verified alumni.
       If notification email is enabled, email delivery is attempted on a best-effort basis and email
@@ -72,8 +71,21 @@
           {% endfor %}
         </select>
       </div>
+      <div class="col-12 mt-2 border-top pt-3">
+        <h3 class="h6">Delivery options</h3>
+        <p class="small text-body-secondary mb-2">Choose when this campaign should be delivered.</p>
+        <div class="row g-2 align-items-end">
+          <div class="col-12 col-md-5">
+            <label class="form-label" for="campaignScheduleAt">Schedule for (local time)</label>
+            <input class="form-control" type="datetime-local" id="campaignScheduleAt" name="schedule_at_local" value="{{ form_values.schedule_at_local | e }}" />
+            <input type="hidden" name="scheduled_at" value="{{ form_values.scheduled_at | e }}" />
+          </div>
+        </div>
+      </div>
       <div class="col-12 d-flex flex-wrap gap-2">
-        <button type="submit" class="btn btn-primary">Create draft</button>
+        <button type="submit" name="campaign_action" value="draft" class="btn btn-primary">Create draft</button>
+        <button type="submit" name="campaign_action" value="send" class="btn btn-success">Send now</button>
+        <button type="submit" name="campaign_action" value="schedule" class="btn btn-outline-primary">Schedule</button>
         <a class="btn btn-outline-secondary" href="{{ url_for('admin_campaigns_view') }}">Manage campaigns</a>
       </div>
     </form>
@@ -83,15 +95,21 @@
 {% endblock %}
 
 {% block subpage_scripts %}
-{{ admin_action_script() }}
 <script>
 (function () {
-  const audience = document.getElementById('campaignAudience');
   const form = document.getElementById('campaignCreateForm');
+  const audience = document.getElementById('campaignAudience');
+  const scheduleInput = document.getElementById('campaignScheduleAt');
+  const hiddenSchedule = form && form.querySelector('input[name="scheduled_at"]');
+  const actionButtons = form ? form.querySelectorAll('button[type="submit"][name="campaign_action"]') : [];
   const fields = {
     faculty: document.getElementById('campaignFaculty'),
     department: document.getElementById('campaignDepartment')
   };
+
+  if (!form || !audience || !scheduleInput || !hiddenSchedule) {
+    return;
+  }
 
   function clearInactiveAudienceValues() {
     Object.keys(fields).forEach(function (kind) {
@@ -107,9 +125,31 @@
     });
   }
 
-  if (form) {
-    form.addEventListener('submit', clearInactiveAudienceValues);
-  }
+  actionButtons.forEach(function (button) {
+    button.addEventListener('click', function () {
+      scheduleInput.required = button.value === 'schedule';
+      if (button.value !== 'schedule') {
+        hiddenSchedule.value = '';
+      }
+    });
+  });
+
+  form.addEventListener('submit', function (event) {
+    clearInactiveAudienceValues();
+    const submitter = event.submitter || document.activeElement;
+    if (submitter && submitter.value === 'schedule') {
+      if (scheduleInput.value) {
+        hiddenSchedule.value = new Date(scheduleInput.value).toISOString();
+      }
+    } else {
+      hiddenSchedule.value = '';
+    }
+    if (submitter) {
+      submitter.disabled = true;
+      submitter.textContent = 'Working...';
+    }
+  });
+
   audience.addEventListener('change', function () {
     clearInactiveAudienceValues();
     syncAudience();
