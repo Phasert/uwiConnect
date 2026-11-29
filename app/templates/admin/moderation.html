@@ -1,5 +1,5 @@
 {% extends "authenticated-base.html" %}
-{% from "partials/admin_macros.html" import admin_page_header, listing_kind_label, moderation_detail, admin_action_script with context %}
+{% from "partials/admin_macros.html" import listing_kind_label with context %}
 {% block title %}Listing moderation · Admin · UWI Connect{% endblock %}
 
 {% block external_css %}
@@ -7,15 +7,40 @@
 <link href="{{ url_for('static', path='css/admin-dashboard.css') }}" rel="stylesheet">
 {% endblock %}
 
+{% block internal_css %}
+<style>
+  .moderation-dialog {
+    width: min(52rem, calc(100% - 2rem));
+    overflow: hidden;
+  }
+
+  .moderation-dialog-layout {
+    display: grid;
+    grid-template-rows: auto minmax(0, 1fr) auto;
+    max-height: calc(100dvh - 2rem);
+  }
+
+  .moderation-dialog-body {
+    overflow-y: auto;
+    overflow-wrap: anywhere;
+  }
+
+  .app-main .moderation-dialog-body .submission-description-text {
+    max-width: none;
+  }
+</style>
+{% endblock %}
+
 {% block subpage_content %}
 <div class="admin-dashboard">
-{{ admin_page_header("Listing moderation", "Review pending job and event submissions.") }}
+<header class="admin-page-header mb-4">
+  <a class="admin-back-link" href="{{ url_for('admin_home_view') }}">← Back to admin dashboard</a>
+  <h1 id="moderationHeading" tabindex="-1">Listing moderation</h1>
+  <p class="admin-page-description mb-0">Review pending job and event submissions.</p>
+</header>
 
-<section class="card admin-management-card" id="moderation" aria-labelledby="moderationHeading">
+<section class="card admin-management-card" id="moderation" aria-labelledby="moderationHeading" data-review-section>
   <div class="card-body">
-    <h2 id="moderationHeading" class="h5">Listing moderation</h2>
-    <p class="text-body-secondary small">Approve or reject job and event submissions. Rejection reasons are shown to the submitting alumnus.</p>
-
     <form method="get" action="{{ url_for('admin_moderation_view') }}" class="row g-2 align-items-end mb-3" aria-label="Filter pending listings">
       <div class="col-12 col-md-4">
         <label class="form-label small mb-1" for="moderationQ">Search title or description</label>
@@ -29,7 +54,7 @@
           <option value="event"{% if filters.kind == 'event' %} selected{% endif %}>Event</option>
         </select>
       </div>
-      <div class="col-6 col-md-3">
+      <div class="col-6 col-md-2">
         <label class="form-label small mb-1" for="moderationSort">Sort by</label>
         <select class="form-select form-select-sm" id="moderationSort" name="sort">
           <option value="created_desc"{% if filters.sort == 'created_desc' %} selected{% endif %}>Newest first</option>
@@ -47,82 +72,94 @@
     <p class="small text-body-secondary mb-3" role="status">{{ result_count }} result{% if result_count != 1 %}s{% endif %}{% if filters.q or filters.kind %} matching current filters{% endif %}.</p>
 
     {% if pending_listings %}
-    <div class="vstack gap-3">
-      {% for listing in pending_listings %}
-      <article class="border rounded admin-review-item p-3 p-md-4" id="submission{{ listing.id }}" aria-labelledby="submissionTitle{{ listing.id }}">
-        <details class="admin-submission" id="submissionDetails{{ listing.id }}">
-          <summary class="admin-submission-summary py-1" aria-label="Review submission {{ listing.id }}: {{ listing.title | e }}">
-            <span class="d-flex flex-wrap justify-content-between align-items-start gap-2">
-              <span class="admin-submission-summary-copy">
-                <span class="h6 d-block mb-1 text-break" id="submissionTitle{{ listing.id }}">{{ listing.title | e }}</span>
-                <span class="small text-body-secondary d-block">Listing #{{ listing.id }} · Submitted by <span class="text-break">{{ authors.get(listing.author_id, 'Unknown author') | e }}</span></span>
-                <span class="small text-body-secondary d-block">
-                  {% if listing.created_at %}Submitted <time datetime="{{ listing.created_at | e }}">{{ listing.created_at | e }}</time>{% else %}Submission date unavailable{% endif %}
-                  · Status: <span class="badge text-bg-warning text-dark">{{ (listing.status or 'pending') | capitalize | e }}</span>
-                </span>
-              </span>
-              <span class="d-flex flex-wrap align-items-center gap-2 admin-submission-summary-meta">
-                <span class="badge text-bg-secondary">{{ listing_kind_label(listing.kind) }}</span>
-                <span class="small text-body-secondary">Review details</span>
-              </span>
-            </span>
-          </summary>
-
-          <div class="admin-submission-body">
-            <div class="row g-3">
-              <div class="col-12 col-lg-7">
-                <h4 class="h6 text-body-secondary mb-1">Description</h4>
-                <p class="small mb-0 text-break">{{ listing.body | e }}</p>
-              </div>
-              <div class="col-12 col-lg-5">
-                <h4 class="h6 text-body-secondary mb-1">Listing details</h4>
-                <dl class="row g-2 small mb-0">
-                  {{ moderation_detail('Company', listing.company_name) }}
-                  {{ moderation_detail('Location', listing.location) }}
-                  {{ moderation_detail('Category', listing.category) }}
-                  {{ moderation_detail('Faculty', listing.faculty) }}
-                  {{ moderation_detail('Department', listing.department) }}
-                  {% if listing.kind == 'job' %}
-                    {% set audience = 'No bell notification' %}
-                    {% if listing.faculty %}
-                      {% set audience = listing.faculty ~ (' / ' ~ listing.department if listing.department else '') %}
-                    {% endif %}
-                    {{ moderation_detail('Bell audience', audience) }}
-                  {% endif %}
-                  {{ moderation_detail('Application deadline', listing.application_deadline) }}
-                  {{ moderation_detail('How to apply', listing.application_instructions) }}
-                  {{ moderation_detail('Event date', listing.event_date) }}
-                  {{ moderation_detail('Event time', listing.event_time) }}
-                  {{ moderation_detail('Registration', listing.registration_information) }}
-                </dl>
-              </div>
-            </div>
-
-            <hr class="my-3 admin-review-divider">
-
-            <h4 class="h6 text-body-secondary mb-2 admin-review-actions-title">Review actions</h4>
-            <div class="row g-3 align-items-end">
-              <div class="col-12 col-md-auto">
-                <form method="post" action="{{ url_for('admin_publish_listing', listing_id=listing.id) }}{{ filter_query }}" data-admin-action class="m-0">
-                  <input type="hidden" name="csrf_token" value="{{ get_csrf_token(request)|e }}">
-                  <button type="submit" class="btn btn-sm btn-success">Approve listing #{{ listing.id }}</button>
-                </form>
-              </div>
-              <div class="col-12 col-md">
-                <form method="post" action="{{ url_for('admin_reject_listing', listing_id=listing.id) }}{{ filter_query }}" data-admin-action class="m-0">
-                  <input type="hidden" name="csrf_token" value="{{ get_csrf_token(request)|e }}">
-                  <label class="form-label small mb-1" for="rejectReason{{ listing.id }}">Rejection reason for listing #{{ listing.id }}</label>
-                  <textarea class="form-control form-control-sm mb-1" id="rejectReason{{ listing.id }}" name="rejection_reason" rows="2" placeholder="Explain what needs to change" aria-describedby="rejectReasonHelp{{ listing.id }}">{{ listing.rejection_reason | e if listing.rejection_reason else '' }}</textarea>
-                  <div id="rejectReasonHelp{{ listing.id }}" class="form-text mt-0">Optional. Tell the author what to change before resubmitting.</div>
-                  <button type="submit" class="btn btn-sm btn-outline-danger mt-2">Reject listing #{{ listing.id }}</button>
-                </form>
-              </div>
+    <div class="table-responsive">
+      <table class="table align-middle mb-0">
+        <caption class="visually-hidden">Pending listings</caption>
+        <thead><tr>
+          <th scope="col">Listing</th><th scope="col">Submitted by</th>
+          <th scope="col">Submitted</th><th scope="col">Status</th><th scope="col">Actions</th>
+        </tr></thead>
+        <tbody>
+          {% for listing in pending_listings %}
+          <tr id="submission{{ listing.id }}">
+            <th scope="row"><div class="d-flex flex-wrap align-items-center gap-2">
+              <span class="text-break">{{ listing.title|e }}</span>
+              <span class="badge text-bg-secondary">{{ listing_kind_label(listing.kind) }}</span>
+            </div></th>
+            <td>{{ authors.get(listing.author_id, 'Unknown author')|e }}</td>
+            <td class="text-nowrap">{% if listing.created_at %}<time datetime="{{ listing.created_at|e }}">{{ submitted_dates[listing.id]|e }}</time>{% else %}—{% endif %}</td>
+            <td><span class="badge text-bg-warning text-dark">Pending</span></td>
+            <td><button type="button" class="btn btn-sm btn-outline-primary text-nowrap" data-review-dialog="submissionDetails{{ listing.id }}" aria-haspopup="dialog">Review details</button></td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+    {% for listing in pending_listings %}
+    <dialog id="submissionDetails{{ listing.id }}" class="submission-details moderation-dialog border-0 rounded-3 shadow p-0" aria-labelledby="moderationTitle{{ listing.id }}">
+      <div class="moderation-dialog-layout">
+        <header class="d-flex justify-content-between align-items-start gap-3 border-bottom p-3 p-sm-4">
+          <div>
+            <h2 class="h5 mb-2" id="moderationTitle{{ listing.id }}">{{ listing.title|e }}</h2>
+            <div class="d-flex flex-wrap align-items-center gap-2">
+              <span class="badge text-bg-secondary">{{ listing_kind_label(listing.kind) }}</span>
+              <span class="badge text-bg-warning text-dark">Pending</span>
+              <span class="small text-body-secondary">Listing #{{ listing.id }}</span>
             </div>
           </div>
-        </details>
-      </article>
-      {% endfor %}
-    </div>
+          <button type="button" class="btn-close flex-shrink-0" data-review-cancel aria-label="Close review" autofocus></button>
+        </header>
+        <div class="moderation-dialog-body p-3 p-sm-4">
+          {% set details = [('Location', listing.location), ('Category', listing.category)] %}
+          {% if listing.kind == 'job' %}
+            {% set audience = listing.faculty ~ (' / ' ~ listing.department if listing.department else '') if listing.faculty else 'No bell notification' %}
+            {% set details = details + [
+              ('Company', listing.company_name), ('Faculty', listing.faculty),
+              ('Department', listing.department), ('Bell audience', audience),
+              ('Application deadline', listing.application_deadline),
+              ('How to apply', listing.application_instructions)
+            ] %}
+          {% else %}
+            {% set details = details + [
+              ('Event date', listing.event_date), ('Event time', listing.event_time),
+              ('Registration', listing.registration_information)
+            ] %}
+          {% endif %}
+          <section class="mb-3">
+            <h3 class="h6">Listing details</h3>
+            <dl class="row row-cols-1 row-cols-md-2 g-2 small mb-0">
+              {% for label, value in details if value %}
+              <div class="col">
+                <dt class="text-body-secondary">{{ label }}</dt>
+                <dd class="mb-0">{{ value|e|urlize }}</dd>
+              </div>
+              {% endfor %}
+            </dl>
+          </section>
+          <section>
+            <h3 class="h6">Description</h3>
+            <p class="submission-description-text mb-0">{{ listing.body|e|urlize }}</p>
+          </section>
+          <form method="post" action="{{ url_for('admin_reject_listing', listing_id=listing.id) }}{{ filter_query|e }}" data-admin-action class="border-top mt-4 pt-3" id="moderationReject{{ listing.id }}" hidden>
+            <input type="hidden" name="csrf_token" value="{{ get_csrf_token(request)|e }}">
+            <label class="form-label" for="rejectReason{{ listing.id }}">Rejection reason</label>
+            <textarea class="form-control" id="rejectReason{{ listing.id }}" name="rejection_reason" rows="3" aria-describedby="rejectReasonHelp{{ listing.id }}">{{ listing.rejection_reason|default('', true)|e }}</textarea>
+            <div id="rejectReasonHelp{{ listing.id }}" class="form-text">Optional. The author can see this reason.</div>
+            <button type="submit" class="btn btn-danger mt-3">Confirm rejection</button>
+          </form>
+        </div>
+        <footer class="d-flex flex-wrap justify-content-end align-items-start gap-2 border-top p-3">
+          <button type="button" class="btn btn-outline-secondary" data-moderation-close>Close</button>
+          <form method="post" action="{{ url_for('admin_publish_listing', listing_id=listing.id) }}{{ filter_query|e }}" data-admin-action class="m-0">
+            <input type="hidden" name="csrf_token" value="{{ get_csrf_token(request)|e }}">
+            <button type="submit" class="btn btn-success">Approve listing</button>
+          </form>
+          <button type="button" class="btn btn-outline-danger" data-moderation-reject aria-controls="moderationReject{{ listing.id }}" aria-expanded="false">Reject listing</button>
+        </footer>
+      </div>
+    </dialog>
+    {% endfor %}
+    {% if page_count > 1 %}{% include "partials/admin_review_pagination.html" %}{% endif %}
     {% else %}
     <div class="alert alert-info admin-empty-state py-2 px-3 mb-0" role="status">
       {% if filters.q or filters.kind %}
@@ -138,20 +175,17 @@
 {% endblock %}
 
 {% block subpage_scripts %}
-{{ admin_action_script() }}
+<script src="{{ url_for('static', path='js/admin-review.js') }}" defer></script>
 <script>
-(function () {
-  var hash = window.location.hash;
-  if (!hash || hash.indexOf('#submission') !== 0) return;
-  var article = document.querySelector(hash);
-  if (!article) return;
-  var details = article.querySelector('details.admin-submission');
-  if (details) details.open = true;
-  article.scrollIntoView({ block: 'start' });
-  var summary = article.querySelector('summary');
-  if (summary && typeof summary.focus === 'function') {
-    summary.focus({ preventScroll: true });
-  }
-})();
+document.querySelectorAll('.moderation-dialog').forEach(function (dialog) {
+  dialog.querySelector('[data-moderation-close]').addEventListener('click', () => dialog.close());
+  const reject = dialog.querySelector('[data-moderation-reject]');
+  const form = document.getElementById(reject.getAttribute('aria-controls'));
+  reject.addEventListener('click', function () {
+    form.hidden = false;
+    reject.setAttribute('aria-expanded', 'true');
+    form.querySelector('textarea').focus();
+  });
+});
 </script>
 {% endblock %}

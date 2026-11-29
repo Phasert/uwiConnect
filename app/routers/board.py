@@ -460,6 +460,17 @@ def mark_notifications_read(
     return {"ok": True, "marked": marked}
 
 
+@router.post("/notifications/{notification_id}/read")
+def mark_notification_read(
+    notification_id: int,
+    user: AuthDep,
+    _csrf: None = Depends(get_csrf_protection),
+) -> dict[str, bool]:
+    if not notifications.mark_read(user.id, notification_id):
+        raise HTTPException(status_code=404, detail="Notification not found")
+    return {"ok": True}
+
+
 @router.get("/notifications/stream")
 async def stream_notifications(
     request: Request,

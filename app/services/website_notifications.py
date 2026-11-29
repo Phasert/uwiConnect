@@ -75,6 +75,7 @@ class WebsiteNotificationObserver:
                             message=event.message or event.event_type,
                             created_at=created_at,
                             event_id=event.event_id,
+                            listing_id=event.listing_id,
                         )
                     )
                     write_session.commit()

@@ -72,6 +72,26 @@ def mark_all_read(user_id: int) -> int:
         return result.rowcount or 0
 
 
+def notification_for_user(user_id: int, notification_id: int) -> Notification | None:
+    with Session(engine) as session:
+        return session.exec(
+            select(Notification).where(
+                Notification.id == notification_id, Notification.user_id == user_id
+            )
+        ).first()
+
+
+def mark_read(user_id: int, notification_id: int) -> bool:
+    with Session(engine) as session:
+        result = session.execute(
+            update(Notification)
+            .where(Notification.id == notification_id, Notification.user_id == user_id)
+            .values(is_read=True)
+        )
+        session.commit()
+        return bool(result.rowcount)
+
+
 def _persist_to_all_users(event: dict[str, Any]) -> None:
     """Default observer - writes a row per user."""
     message = event.get("message") or event.get("event_type") or "update"

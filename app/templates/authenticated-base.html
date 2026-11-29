@@ -33,7 +33,10 @@
   </header>
   <main class="app-main">
     {% for message in get_flashed_messages(request) %}
-    <div class="alert alert-{{ message.type }}" role="alert">{{ message.message }}</div>
+    <div class="alert alert-{{ message.type }}{% if review_page %} alert-dismissible{% endif %}" role="alert">
+      {{ message.message }}
+      {% if review_page %}<button type="button" class="btn-close" data-bs-dismiss="alert" aria-label="Dismiss message"></button>{% endif %}
+    </div>
     {% endfor %}
     {% block subpage_content %}{% endblock %}
   </main>
@@ -42,5 +45,5 @@
 {% endblock %}
 
 {% block external_js %}
-<script src="{{ url_for('static', path='js/notifications.js') }}" defer></script>
+<script src="{{ url_for('static', path='js/notifications.js') }}?v=3" defer></script>
 {% endblock %}

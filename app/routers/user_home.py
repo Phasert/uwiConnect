@@ -3,9 +3,14 @@ import html
 from fastapi import Request, status
 from fastapi.responses import HTMLResponse, RedirectResponse
 
-from app.dependencies.auth import AlumniDep
-from app.services import boards
+from app.dependencies.auth import AlumniDep, AuthDep
+from app.services import boards, notifications
 from app.services.board_auth import get_user
+from app.services.observer import (
+    CAMPAIGN_SENT,
+    LISTING_PUBLISHED,
+    MODERATION_EVENT_TYPES,
+)
 from app.utilities.flash import flash
 
 from . import router, templates
@@ -58,6 +63,7 @@ async def user_home_view(
     faculty: str = "",
     department: str = "",
     page: int = 1,
+    listing_id: int | None = None,
 ):
     department = department if faculty else ""
     kind = kind or ""
@@ -70,6 +76,12 @@ async def user_home_view(
     ]
     total_results = len(listings)
     page_size = 9
+    target_index = next(
+        (index for index, row in enumerate(listings) if row["id"] == listing_id),
+        None,
+    ) if listing_id is not None else None
+    if target_index is not None:
+        page = target_index // page_size + 1
     page_count = max(1, (total_results + page_size - 1) // page_size)
     page = min(max(1, page), page_count)
     start = (page - 1) * page_size
@@ -89,6 +101,8 @@ async def user_home_view(
         context={
             "user": user,
             "listings": listings[start : start + page_size],
+            "opened_listing": listing_id if target_index is not None else None,
+            "listing_unavailable": listing_id is not None and target_index is None,
             "q": q or "",
             "kind": kind,
             "faculty": faculty,
@@ -116,6 +130,7 @@ async def user_dashboard_view(
     q: str = "",
     kind: str = "",
     listing_status: str = "",
+    listing_id: int | None = None,
 ):
     keyword = q.strip().casefold()
     listings = [
@@ -127,17 +142,62 @@ async def user_dashboard_view(
             for field in ("title", "body")
         ))
     ]
+    if listing_id is not None:
+        listings = [row for row in listings if row["id"] == listing_id]
     return templates.TemplateResponse(
         request=request,
         name="alumni_dashboard.html",
         context={
             "user": user,
             "listings": listings,
+            "opened_listing": listing_id,
             "q": q,
             "kind": kind,
             "listing_status": listing_status,
             "moderators": _moderator_names(listings),
         },
+    )
+
+
+@router.get("/notifications/{notification_id}", response_class=HTMLResponse)
+async def notification_view(request: Request, notification_id: int, user: AuthDep):
+    item = notifications.notification_for_user(user.id, notification_id)
+    route = "admin_home_view" if user.role == "admin" else "user_home_view"
+    if item and user.role == "alumni":
+        if item.event_type == LISTING_PUBLISHED:
+            listing_id = item.listing_id
+            if listing_id is None:
+                matches = [
+                    row["id"] for row in boards.browse_published()
+                    if item.message == f"New {row['kind']} on the board: {row['title']}"
+                ]
+                if len(matches) == 1:
+                    listing_id = matches[0]
+            if listing_id is not None:
+                return RedirectResponse(
+                    request.url_for(route).include_query_params(listing_id=listing_id)
+                )
+        if item.event_type in MODERATION_EVENT_TYPES and item.listing_id is not None:
+            return RedirectResponse(
+                request.url_for("user_dashboard_view").include_query_params(listing_id=item.listing_id)
+            )
+    if item and item.event_type in MODERATION_EVENT_TYPES and user.role == "alumni":
+        route = "user_dashboard_view"
+    if item and item.event_type == CAMPAIGN_SENT and user.role == "admin":
+        route = "admin_campaigns_view"
+    return templates.TemplateResponse(
+        request=request,
+        name="notification_detail.html",
+        context={
+            "user": user, "item": item, "back_url": request.url_for(route),
+            "back_label": {
+                "admin_home_view": "Admin dashboard",
+                "admin_campaigns_view": "Campaigns",
+                "user_dashboard_view": "My submissions",
+                "user_home_view": "Alumni boards",
+            }[route],
+        },
+        status_code=200 if item else 404,
     )
 
 

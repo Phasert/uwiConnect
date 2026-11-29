@@ -14,12 +14,14 @@
     <div class="d-flex justify-content-between align-items-center px-3 py-2 border-bottom">
       <span class="fw-semibold small">Notifications</span>
       <div class="d-flex align-items-center gap-2">
-        <button type="button" class="btn btn-link btn-sm p-0 text-decoration-none app-notification-mark-read d-none"
-                id="notificationMarkRead">Mark all as read</button>
+        <button type="button" class="btn btn-link btn-sm p-0 text-decoration-none app-notification-mark-read"
+                id="notificationMarkRead" disabled>Mark all as read</button>
         <span class="text-body-secondary small" id="notificationCount" role="status" aria-live="polite"></span>
       </div>
     </div>
     <div class="px-3 py-2 small text-body-secondary" id="notificationStatus" role="status" aria-live="polite">Loading notifications…</div>
     <ul class="list-unstyled mb-0 app-notification-list" id="notificationList" aria-label="Your notifications"></ul>
+    <button type="button" class="btn btn-link btn-sm w-100 border-top rounded-0 d-none"
+            id="notificationMore" aria-controls="notificationList" aria-expanded="false">View more</button>
   </div>
 </div>
