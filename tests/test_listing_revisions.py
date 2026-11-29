@@ -218,10 +218,12 @@ def test_revision_and_deletion_requests_cannot_overlap():
     assert _revision(author["id"], revised["id"], job_payload).status_code == 200
     assert client.post(
         f"/api/boards/listings/{revised['id']}/deletion-request",
+        json={"reason": "Replaced by a revision request"},
         headers=auth_headers(client, author["id"]),
     ).status_code == 400
     assert client.post(
         f"/api/boards/listings/{deleting['id']}/deletion-request",
+        json={"reason": "No longer needed"},
         headers=auth_headers(client, author["id"]),
     ).status_code == 200
     assert _revision(author["id"], deleting["id"], event_payload).status_code == 400

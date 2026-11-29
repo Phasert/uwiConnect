@@ -54,6 +54,9 @@
           <div>
             <h3 class="h6 mb-1 text-break" id="deletionTitle{{ listing.id }}">Listing #{{ listing.id }} · {{ listing.title | e }}</h3>
             <p class="small text-body-secondary mb-0">Requested by <span class="text-break">{{ authors.get(listing.author_id, 'Unknown author') | e }}</span></p>
+            {% if listing.deletion_reason %}
+            <p class="small mb-2 text-break"><strong>Reason:</strong> {{ listing.deletion_reason | e }}</p>
+            {% endif %}
           </div>
           <div class="d-flex flex-wrap gap-2">
             <span class="badge text-bg-secondary">{{ listing_kind_label(listing.kind) }}</span>
