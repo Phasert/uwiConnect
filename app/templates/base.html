@@ -20,7 +20,7 @@
     {% block internal_css %}{% endblock %}
 </head>
 
-<body>
+<body class="{% block body_class %}{% endblock %}">
     <a class="skip-link visually-hidden-focusable" href="#main-content">Skip to content</a>
     <div id="main-content" tabindex="-1">
     {% block content %}{% endblock %}

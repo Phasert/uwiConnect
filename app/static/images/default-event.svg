@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 120 120" role="img" aria-label="Event">
+  <rect x="1.5" y="1.5" width="117" height="117" rx="20" fill="#FFF3DA" stroke="#F0DCAE" stroke-width="1"/>
+  <g fill="none" stroke="#B88913" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round">
+    <rect x="23" y="30" width="74" height="68" rx="8"/>
+    <path d="M23 50h74"/>
+    <path d="M44 21v17M76 21v17"/>
+    <path d="M42 64h8M70 64h8M42 79h8M70 79h8"/>
+  </g>
+</svg>
