@@ -25,7 +25,7 @@
               <input type="hidden" name="csrf_token" value="{{ get_csrf_token(request)|e }}">
               <button class="btn btn-link app-signout-button" type="submit">Sign out</button>
             </form>
-            <span class="app-user">{{ user.username }}</span>
+            <span class="app-user">{{ user.email or user.username }}</span>
           </div>
         </div>
       </div>

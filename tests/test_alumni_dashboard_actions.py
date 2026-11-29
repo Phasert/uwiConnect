@@ -69,6 +69,36 @@ def _action_buttons(html):
     return parser.buttons
 
 
+def _confirmation_dialog_buttons(html):
+    class ConfirmationButtonParser(HTMLParser):
+        def __init__(self):
+            super().__init__()
+            self.in_dialog = False
+            self.in_form = False
+            self.buttons = {}
+
+        def handle_starttag(self, tag, attrs):
+            attrs = dict(attrs)
+            if tag == "dialog" and attrs.get("id") == "confirmation-dialog":
+                self.in_dialog = True
+            elif tag == "form" and self.in_dialog:
+                self.in_form = True
+            elif tag == "button" and self.in_form:
+                value = attrs.get("value")
+                if value:
+                    self.buttons[value] = attrs
+
+        def handle_endtag(self, tag):
+            if tag == "form":
+                self.in_form = False
+            elif tag == "dialog":
+                self.in_dialog = False
+
+    parser = ConfirmationButtonParser()
+    parser.feed(html)
+    return parser.buttons
+
+
 def test_edit_button_only_for_pending_and_rejected(client, monkeypatch):
     def fake_list_by_author(author_id):
         return [
@@ -291,11 +321,28 @@ def test_dashboard_contains_agreed_api_contract_and_feedback(client, monkeypatch
     assert "The listing service may be unavailable." in page.text
     assert "Why are you requesting deletion?" in page.text
     assert 'id="confirmation-reason"' in page.text
+    assert 'id="confirmation-reason-required"' in page.text
     assert "reason: true" in page.text
     assert "JSON.stringify({ reason: reason })" in page.text
     assert 'data-csrf-token="' in page.text
     assert "data-user-id" not in page.text
     assert "X-User-Id" not in page.text
+
+
+def test_confirmation_cancel_does_not_require_reason(client, monkeypatch):
+    def fake_list_by_author(author_id):
+        return [_sample_listing(9, status="published")]
+
+    monkeypatch.setattr(
+        "app.routers.user_home.boards.list_by_author", fake_list_by_author
+    )
+    page = _login(client).get("/app/dashboard")
+    buttons = _confirmation_dialog_buttons(page.text)
+
+    assert "cancel" in buttons
+    assert "confirm" in buttons
+    assert "formnovalidate" in buttons["cancel"]
+    assert "formnovalidate" not in buttons["confirm"]
 
 
 def test_successful_actions_refresh_and_preserve_feedback(client, monkeypatch):
@@ -556,7 +603,7 @@ const ids = {};
 [
   'confirmation-title', 'confirmation-message', 'confirmation-action',
   'confirmation-reason-group', 'confirmation-reason-label',
-  'confirmation-reason', 'confirmation-reason-error'
+  'confirmation-reason-required', 'confirmation-reason', 'confirmation-reason-error'
 ].forEach(id => ids[id] = element(id));
 
 const form = element('confirmation-dialog-form');
@@ -579,6 +626,7 @@ async function onConfirm(reason) {
 }
 
 (async () => {
+  ids['confirmation-reason-required'].classList.add('d-none');
   const promise = confirmAction('Title', 'Message', 'Confirm', {
     reason: true,
     reasonLabel: 'Why are you requesting deletion?',
@@ -587,6 +635,9 @@ async function onConfirm(reason) {
   assert.strictEqual(dialog.open, true);
   assert.strictEqual(
     ids['confirmation-reason-label'].textContent, 'Why are you requesting deletion?'
+  );
+  assert.strictEqual(
+    ids['confirmation-reason-required'].classList.contains('d-none'), false
   );
 
   const submit = () => form.listeners.submit({

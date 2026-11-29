@@ -451,6 +451,15 @@ def my_notifications(user: AuthDep) -> dict[str, Any]:
     return {"notifications": notifications.inbox(user.id)}
 
 
+@router.post("/notifications/mark-read")
+def mark_notifications_read(
+    user: AuthDep,
+    _csrf: None = Depends(get_csrf_protection),
+) -> dict[str, Any]:
+    marked = notifications.mark_all_read(user.id)
+    return {"ok": True, "marked": marked}
+
+
 @router.get("/notifications/stream")
 async def stream_notifications(
     request: Request,

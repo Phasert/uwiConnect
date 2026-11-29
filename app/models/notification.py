@@ -11,4 +11,5 @@ class Notification(SQLModel, table=True):
     event_type: str
     message: str
     created_at: str
+    is_read: bool = Field(default=False, nullable=False)
     event_id: str | None = Field(default=None, index=True, exclude=True)

@@ -5,9 +5,28 @@ from fastapi.responses import HTMLResponse, RedirectResponse
 
 from app.dependencies.auth import AlumniDep
 from app.services import boards
+from app.services.board_auth import get_user
 from app.utilities.flash import flash
 
 from . import router, templates
+
+
+def _moderator_names(listings) -> dict[int, str]:
+    names = {}
+    user_ids = (
+        {listing.get("warned_by") for listing in listings}
+        | {listing.get("removed_by") for listing in listings}
+    )
+    for user_id in user_ids:
+        if user_id is None or user_id in names:
+            continue
+        user = get_user(user_id)
+        names[user_id] = (
+            (user.get("display_name") or user.get("email"))
+            if user
+            else f"Admin #{user_id}"
+        )
+    return names
 
 
 def _submission_form_response(
@@ -41,16 +60,29 @@ async def user_home_view(
     page: int = 1,
 ):
     department = department if faculty else ""
-    listings = boards.browse_published(
-        kind=kind, q=q, faculty=faculty, department=department
+    kind = kind or ""
+    filtered = boards.browse_published(
+        q=q, faculty=faculty, department=department
     )
-    page_size = 8
-    page_count = max(1, (len(listings) + page_size - 1) // page_size)
+    listings = [
+        listing for listing in filtered
+        if not kind or listing["kind"] == kind
+    ]
+    total_results = len(listings)
+    page_size = 9
+    page_count = max(1, (total_results + page_size - 1) // page_size)
     page = min(max(1, page), page_count)
     start = (page - 1) * page_size
     board_url = request.url_for("user_home_view").include_query_params(
-        q=q or "", kind=kind or "", faculty=faculty, department=department
+        q=q or "", kind=kind, faculty=faculty, department=department
     )
+    tabs_base = request.url_for("user_home_view").include_query_params(
+        q=q or "", faculty=faculty, department=department
+    )
+    page_urls = [
+        board_url.include_query_params(page=number)
+        for number in range(1, page_count + 1)
+    ]
     return templates.TemplateResponse(
         request=request,
         name="app.html",
@@ -58,11 +90,19 @@ async def user_home_view(
             "user": user,
             "listings": listings[start : start + page_size],
             "q": q or "",
-            "kind": kind or "",
+            "kind": kind,
             "faculty": faculty,
             "department": department,
             "page": page,
             "page_count": page_count,
+            "page_urls": page_urls,
+            "total_results": total_results,
+            "all_count": len(filtered),
+            "job_count": sum(1 for row in filtered if row["kind"] == "job"),
+            "event_count": sum(1 for row in filtered if row["kind"] == "event"),
+            "all_url": tabs_base.include_query_params(kind=""),
+            "jobs_url": tabs_base.include_query_params(kind="job"),
+            "events_url": tabs_base.include_query_params(kind="event"),
             "previous_url": board_url.include_query_params(page=page - 1),
             "next_url": board_url.include_query_params(page=page + 1),
         },
@@ -96,6 +136,7 @@ async def user_dashboard_view(
             "q": q,
             "kind": kind,
             "listing_status": listing_status,
+            "moderators": _moderator_names(listings),
         },
     )
 

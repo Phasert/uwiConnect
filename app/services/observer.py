@@ -9,8 +9,21 @@ logger = logging.getLogger(__name__)
 
 LISTING_PUBLISHED = "listing.published"
 CAMPAIGN_SENT = "campaign.sent"
+LISTING_REJECTED = "listing.rejected"
+LISTING_WARNING = "listing.warning"
+LISTING_REMOVED = "listing.removed"
 
-NotificationEventType = Literal["listing.published", "campaign.sent"]
+MODERATION_EVENT_TYPES = frozenset(
+    {LISTING_REJECTED, LISTING_WARNING, LISTING_REMOVED}
+)
+
+NotificationEventType = Literal[
+    "listing.published",
+    "campaign.sent",
+    "listing.rejected",
+    "listing.warning",
+    "listing.removed",
+]
 
 
 @dataclass(frozen=True)
@@ -38,12 +51,24 @@ class NotificationEvent:
         elif self.event_type == CAMPAIGN_SENT:
             if self.campaign_id is None or self.listing_id is not None:
                 raise ValueError("campaign.sent requires campaign_id and no listing_id")
+        elif self.event_type in MODERATION_EVENT_TYPES:
+            if self.listing_id is None or self.campaign_id is not None:
+                raise ValueError(
+                    f"{self.event_type} requires listing_id and no campaign_id"
+                )
+            if not self.recipients:
+                raise ValueError("moderation event requires explicit recipients")
         else:
             raise ValueError(f"unsupported event type: {self.event_type!r}")
 
     def require_campaign_recipients(self) -> tuple[NotificationRecipient, ...]:
         if self.event_type != CAMPAIGN_SENT or self.recipients is None:
             raise ValueError("campaign event requires resolved recipients")
+        return self.recipients
+
+    def require_explicit_recipients(self) -> tuple[NotificationRecipient, ...]:
+        if not self.recipients:
+            raise ValueError("event requires explicit recipients")
         return self.recipients
 
     def to_dict(self) -> dict[str, Any]:

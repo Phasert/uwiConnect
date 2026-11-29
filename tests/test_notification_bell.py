@@ -84,6 +84,10 @@ def test_panel_contains_loading_empty_and_indicator_regions(alumni_client):
     assert 'id="notificationStatus"' in page.text
     assert 'id="notificationList"' in page.text
     assert 'data-stream-url="/api/notifications/stream"' in page.text
+    assert 'data-mark-read-url="/api/notifications/mark-read"' in page.text
+    assert "data-csrf-token=" in page.text
+    assert 'id="notificationMarkRead"' in page.text
+    assert "Mark all as read" in page.text
     assert 'aria-live="polite"' in page.text
     assert "app-notification-badge d-none" in page.text
 
@@ -105,7 +109,7 @@ def test_script_uses_cookie_auth_sse_and_id_dedupe():
     assert "event.lastEventId" in source
     assert "items.clear()" in source
     assert "items.has(item.id)" in source
-    assert "items.set(item.id, item)" in source
+    assert "items.set(item.id, coerceReadState(item))" in source
     assert "seen.has(key)" in source
     assert "clear(list)" in source
     assert "response.status === 401 || response.status === 403" in source
@@ -116,10 +120,17 @@ def test_script_uses_cookie_auth_sse_and_id_dedupe():
     assert "WebSocket" not in source
     assert "document.cookie" not in source
     assert "localStorage" not in source
-    assert "unread" not in source.lower()
+    assert "unreadCount()" in source
+    assert "markAllRead()" in source
+    assert "markReadButton.addEventListener('click'" in source
+    show_handler = source.split("menu.addEventListener('show.bs.dropdown'", 1)[1].split(
+        "});", 1
+    )[0]
+    assert "markAllRead" not in show_handler
+    assert "X-CSRF-Token" in source
 
 
-def test_merged_inbox_shape_still_has_no_read_status(alumni_client):
+def test_merged_inbox_includes_read_status(alumni_client):
     user_id = authenticate(alumni_client, ALUMNI_EMAIL, ALUMNI_PASSWORD)["id"]
     with Session(engine) as session:
         session.add(
@@ -141,9 +152,15 @@ def test_merged_inbox_shape_still_has_no_read_status(alumni_client):
         item for item in items if item["message"] == "Contract check notification"
     ]
     assert len(matching) == 1
-    assert set(matching[0]) == {"id", "user_id", "event_type", "message", "created_at"}
-    assert "unread" not in matching[0]
-    assert "is_read" not in matching[0]
+    assert set(matching[0]) == {
+        "id",
+        "user_id",
+        "event_type",
+        "message",
+        "created_at",
+        "is_read",
+    }
+    assert matching[0]["is_read"] is False
 
 
 def test_cookie_authenticated_inbox_is_available(alumni_client):

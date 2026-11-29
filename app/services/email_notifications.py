@@ -14,6 +14,7 @@ from app.services.email_sender import (
 from app.services.email_service import SMTPEmailService
 from app.services.observer import (
     CAMPAIGN_SENT,
+    MODERATION_EVENT_TYPES,
     NotificationEvent,
     notification_publisher,
 )
@@ -79,6 +80,11 @@ class EmailNotificationObserver:
             )
 
     def _unique_recipients(self, event: NotificationEvent) -> Iterable[str]:
+        # Moderation notices are private in-app messages only. Never hand them
+        # to the email recipient selector, which fans listing events out to
+        # all eligible or faculty/department-matched alumni.
+        if event.event_type in MODERATION_EVENT_TYPES:
+            return
         seen: set[str] = set()
         if event.event_type == CAMPAIGN_SENT:
             values = (recipient.email for recipient in event.require_campaign_recipients())
