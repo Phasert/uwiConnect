@@ -221,22 +221,22 @@ data-listing="{{ {
     <form id="editListingForm">
       <div class="row g-3">
         <div class="col-12 col-md-4">
-          <label class="form-label" for="editKind">Type</label>
+          <label class="form-label" for="editKind">Type <span class="text-danger">*</span></label>
           <select class="form-select" id="editKind" required>
             <option value="job">Job</option>
             <option value="event">Event</option>
           </select>
         </div>
         <div class="col-12 col-md-8">
-          <label class="form-label" for="editTitle">Title</label>
+          <label class="form-label" for="editTitle">Title <span class="text-danger">*</span></label>
           <input class="form-control" id="editTitle" required />
         </div>
         <div class="col-12">
-          <label class="form-label" for="editBody">Description</label>
+          <label class="form-label" for="editBody">Description <span class="text-danger">*</span></label>
           <textarea class="form-control" id="editBody" rows="4" required></textarea>
         </div>
         <div class="col-12 col-md-6">
-          <label class="form-label" for="editLocation">Location</label>
+          <label class="form-label" for="editLocation">Location <span class="text-danger">*</span></label>
           <input class="form-control" id="editLocation" name="location" required />
         </div>
         <div class="col-12 col-md-6">
@@ -248,11 +248,11 @@ data-listing="{{ {
         <legend class="h6">Job details</legend>
         <div class="row g-3">
           <div class="col-12">
-            <label class="form-label" for="editCompany">Company or organisation</label>
+            <label class="form-label" for="editCompany">Company or organisation <span class="text-danger">*</span></label>
             <input class="form-control" id="editCompany" name="company_name" required />
           </div>
           <div class="col-12">
-            <label class="form-label" for="editInstructions">Application instructions or link</label>
+            <label class="form-label" for="editInstructions">Application instructions or link <span class="text-danger">*</span></label>
             <textarea class="form-control" id="editInstructions" name="application_instructions" rows="3" required></textarea>
           </div>
           <div class="col-12">
@@ -278,11 +278,11 @@ data-listing="{{ {
         <legend class="h6">Event details</legend>
         <div class="row g-3">
           <div class="col-12 col-md-6">
-            <label class="form-label" for="editEventDate">Event date (YYYY-MM-DD)</label>
+            <label class="form-label" for="editEventDate">Event date (YYYY-MM-DD) <span class="text-danger">*</span></label>
             <input class="form-control" id="editEventDate" name="event_date" placeholder="YYYY-MM-DD" required />
           </div>
           <div class="col-12 col-md-6">
-            <label class="form-label" for="editEventTime">Event time (HH:MM or HH:MM:SS)</label>
+            <label class="form-label" for="editEventTime">Event time (HH:MM or HH:MM:SS) <span class="text-danger">*</span></label>
             <input class="form-control" id="editEventTime" name="event_time" placeholder="HH:MM" required />
           </div>
           <div class="col-12">

@@ -18,7 +18,7 @@
 
       <div class="row g-3">
         <div class="col-12 col-md-6">
-          <label class="form-label" for="submissionKind">Listing type</label>
+          <label class="form-label" for="submissionKind">Listing type <span class="text-danger">*</span></label>
           <select class="form-select" id="submissionKind" name="kind" required>
             <option value="job"{% if form_kind != 'event' %} selected{% endif %}>Job opportunity</option>
             <option value="event"{% if form_kind == 'event' %} selected{% endif %}>Event</option>
@@ -130,7 +130,7 @@
         </p>
         <div class="form-check">
           <input class="form-check-input{% if form_error and 'terms' in form_error %} is-invalid{% endif %}" type="checkbox" id="submissionTerms" name="terms_agreed" value="yes"{% if form_data.get('terms_agreed') %} checked{% endif %} required />
-          <label class="form-check-label" for="submissionTerms">I have read and agree to the submission terms.</label>
+          <label class="form-check-label" for="submissionTerms">I have read and agree to the submission terms. <span class="text-danger">*</span></label>
           {% if form_error and 'terms' in form_error %}
           <div class="invalid-feedback d-block" id="submissionTermsError">You must agree to the submission terms before submitting.</div>
           {% endif %}
