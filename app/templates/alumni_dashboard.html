@@ -43,13 +43,19 @@ data-listing="{{ {
 }|tojson|forceescape }}"
 {%- endmacro %}
 
-{% block subpage_content %}
-<h1>My submissions</h1>
-<p>Track the job and event listings you submitted and their current review status.</p>
+{% block page_hero %}
+<header class="app-page-hero">
+  <div class="app-content-width app-hero-compact">
+    <div>
+      <h1>My submissions</h1>
+      <p class="app-hero-description">Track the job and event listings you submitted and their current review status.</p>
+    </div>
+    <a class="btn btn-primary" href="{{ url_for('submission_form_view') }}">Create submission</a>
+  </div>
+</header>
+{% endblock %}
 
-<div class="app-actions mb-4">
-  <a class="btn btn-primary" href="{{ url_for('submission_form_view') }}">Create submission</a>
-</div>
+{% block subpage_content %}
 
 <div id="listingActionMessage" class="alert alert-dismissible d-none" data-csrf-token="{{ get_csrf_token(request)|e }}">
   <span id="listingActionText" role="status"></span>

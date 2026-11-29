@@ -7,9 +7,12 @@
 <link href="{{ url_for('static', path='css/admin-dashboard.css') }}" rel="stylesheet">
 {% endblock %}
 
+{% block page_hero %}
+{{ admin_page_header("Listings", "Review published job and event listings across the board.") }}
+{% endblock %}
+
 {% block subpage_content %}
 <div class="admin-dashboard">
-{{ admin_page_header("Listings", "Review published job and event listings across the board.") }}
 
 <section class="card admin-management-card" id="listings" aria-labelledby="listingsHeading">
   <div class="card-body">

@@ -1,5 +1,5 @@
 {% extends "authenticated-base.html" %}
-{% from "partials/admin_macros.html" import listing_kind_label with context %}
+{% from "partials/admin_macros.html" import admin_page_header, listing_kind_label with context %}
 {% block title %}Listing moderation · Admin · UWI Connect{% endblock %}
 
 {% block external_css %}
@@ -31,13 +31,12 @@
 </style>
 {% endblock %}
 
+{% block page_hero %}
+{{ admin_page_header("Listing moderation", "Review pending job and event submissions.", "moderationHeading") }}
+{% endblock %}
+
 {% block subpage_content %}
 <div class="admin-dashboard">
-<header class="admin-page-header mb-4">
-  <a class="admin-back-link" href="{{ url_for('admin_home_view') }}">← Back to admin dashboard</a>
-  <h1 id="moderationHeading" tabindex="-1">Listing moderation</h1>
-  <p class="admin-page-description mb-0">Review pending job and event submissions.</p>
-</header>
 
 <section class="card admin-management-card" id="moderation" aria-labelledby="moderationHeading" data-review-section>
   <div class="card-body">

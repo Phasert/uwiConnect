@@ -8,9 +8,12 @@
 <link href="{{ url_for('static', path='css/admin-dashboard.css') }}" rel="stylesheet">
 {% endblock %}
 
+{% block page_hero %}
+{{ admin_page_header("Manage campaigns", "Review campaign drafts, sends and schedules.") }}
+{% endblock %}
+
 {% block subpage_content %}
 <div class="admin-dashboard">
-{{ admin_page_header("Manage campaigns", "Review campaign drafts, sends and schedules.") }}
 
 <div class="d-flex flex-wrap gap-2 mb-3">
   <a class="btn btn-sm btn-primary" href="{{ url_for('admin_new_campaign_view') }}">New campaign</a>

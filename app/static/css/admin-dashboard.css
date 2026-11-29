@@ -2,52 +2,8 @@
   text-align: left;
 }
 
-.admin-dashboard .admin-page-intro h1,
-.admin-dashboard .admin-page-header h1 {
-  margin-bottom: var(--space-2);
-}
-
-.admin-dashboard .admin-page-intro p,
-.admin-dashboard .admin-page-description {
-  max-width: 44rem;
-  margin-bottom: 0;
-}
-
-.admin-dashboard .admin-back-link {
-  display: inline-flex;
-  align-items: center;
-  gap: 0.35rem;
-  margin-bottom: var(--space-3);
-  padding: 0.35rem 0.6rem;
-  border: 1px solid var(--brand-border);
-  border-radius: var(--brand-radius);
-  background: #fff;
-  color: var(--brand-ink);
-  font-size: 0.875rem;
-  font-weight: 500;
-  text-decoration: none;
-}
-
-.admin-dashboard .admin-back-link:hover {
-  border-color: var(--brand-accent-2);
-  color: var(--brand-bg);
-  text-decoration: none;
-}
-
-.admin-dashboard .admin-back-link:focus-visible {
-  outline: 3px solid var(--brand-focus);
-  outline-offset: 2px;
-}
-
 .admin-overview {
   --admin-overview-gap: 1.25rem;
-}
-
-.admin-overview-header {
-  display: flex;
-  align-items: flex-start;
-  justify-content: space-between;
-  gap: 1rem;
 }
 
 .admin-overview-kicker {
@@ -59,18 +15,8 @@
   text-transform: uppercase;
 }
 
-.admin-overview-title {
-  margin: 0;
-  color: var(--brand-bg);
-  font-size: clamp(2rem, 4vw, 2.9rem);
-  line-height: 1.08;
-}
-
-.admin-overview-subtitle {
-  max-width: 42rem;
-  margin: 0.5rem 0 0;
-  color: var(--brand-muted);
-  font-size: 1rem;
+.admin-overview-hero-copy .admin-overview-kicker {
+  color: var(--app-gold);
 }
 
 .admin-overview-cta {
@@ -444,16 +390,6 @@ a.admin-summary-card:focus-visible,
 }
 
 @media (max-width: 767.98px) {
-  .admin-overview-header {
-    flex-direction: column;
-    align-items: stretch;
-  }
-
-  .admin-overview-cta {
-    justify-content: center;
-    width: 100%;
-  }
-
   .admin-panel .card-body,
   .admin-summary-card .card-body {
     padding: 1.1rem;
