@@ -7,6 +7,7 @@ function confirmAction(title, message, action, options) {
   const confirmButton = document.getElementById('confirmation-action');
   const reasonGroup = document.getElementById('confirmation-reason-group');
   const reasonLabel = document.getElementById('confirmation-reason-label');
+  const reasonRequired = document.getElementById('confirmation-reason-required');
   const reasonInput = document.getElementById('confirmation-reason');
   const reasonError = document.getElementById('confirmation-reason-error');
   const showReason = Boolean(settings.reason);
@@ -17,6 +18,7 @@ function confirmAction(title, message, action, options) {
   dialog.returnValue = '';
 
   reasonGroup.classList.toggle('d-none', !showReason);
+  if (reasonRequired) reasonRequired.classList.toggle('d-none', !showReason);
   reasonLabel.textContent = settings.reasonLabel || '';
   reasonInput.value = settings.reasonValue || '';
   reasonError.textContent = '';
