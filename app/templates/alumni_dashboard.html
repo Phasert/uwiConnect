@@ -127,7 +127,7 @@ data-listing="{{ {
         </td>
         <td>
           <div class="submission-actions d-flex flex-wrap flex-lg-nowrap align-items-center gap-2">
-          <button type="button" class="btn btn-sm btn-outline-primary text-nowrap" data-view-details="details-{{ loop.index }}" aria-haspopup="dialog">View details</button>
+          <button type="button" class="btn btn-sm btn-outline-primary text-nowrap" data-view-details="details-{{ loop.index }}" {% if opened_listing == listing.id %}data-open-details{% endif %} aria-haspopup="dialog">View details</button>
           {% if listing.status == 'removed' %}
           <span class="badge bg-secondary text-wrap">Removed by admin{% if listing.removed_by %} · {{ moderators.get(listing.removed_by, 'Admin #' ~ listing.removed_by) | e }}{% endif %}</span>
           {% if listing.removal_reason %}<div class="small text-body-secondary mt-1">Reason: {{ listing.removal_reason | e }}</div>{% endif %}
@@ -205,7 +205,10 @@ data-listing="{{ {
 {% endfor %}
 {% else %}
 <div class="alert alert-info" role="status">
-  {% if q or kind or listing_status %}
+  {% if opened_listing %}
+  <h2 class="h6">This submission is no longer available.</h2>
+  <a href="{{ url_for('user_dashboard_view') }}">Back to My submissions</a>
+  {% elif q or kind or listing_status %}
   <h2 class="h6 mb-0">No submissions match your search.</h2>
   {% else %}
   <h2 class="h6">You have not submitted any listings yet.</h2>
@@ -307,6 +310,7 @@ data-listing="{{ {
     button.addEventListener('click', function () {
       document.getElementById(button.dataset.viewDetails).showModal();
     });
+    if (button.hasAttribute('data-open-details')) button.click();
   });
 
   const message = document.getElementById('listingActionMessage');

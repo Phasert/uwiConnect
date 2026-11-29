@@ -76,6 +76,7 @@ FakeElement.prototype.setAttribute = function (name, value) {
 FakeElement.prototype.addEventListener = function (name, handler) {
   this.listeners[name] = handler;
 };
+FakeElement.prototype.querySelector = function () { return null; };
 
 const elements = {};
 for (const id of [
@@ -85,12 +86,12 @@ for (const id of [
   'notificationList',
   'notificationBadge',
   'notificationCount',
-  'notificationMarkRead'
+  'notificationMarkRead',
+  'notificationMore'
 ]) {
   elements[id] = new FakeElement(id);
 }
-elements.notificationMarkRead.classList.add('d-none');
-elements.notificationMarkRead.disabled = false;
+elements.notificationMarkRead.disabled = true;
 elements.notificationMenu.dataset = {
   notificationsUrl: '/api/notifications',
   streamUrl: '/api/notifications/stream',
@@ -105,8 +106,9 @@ global.document = {
 };
 
 const reconnectDelays = [];
+let navigation = null;
 global.window = {
-  location: { pathname: '/app', assign() {} },
+  location: { pathname: '/app', assign(url) { navigation = url; } },
   addEventListener() {},
   setTimeout(handler, delay) {
     reconnectDelays.push(delay);
@@ -189,12 +191,14 @@ global.EventSource = FakeEventSource;
 
 function messages() {
   return elements.notificationList.children
-    .map((row) => row.children[0].textContent);
+    .map((row) => row.children[0].children[0].textContent);
 }
 function snapshot() {
   const rows = elements.notificationList.children;
   return {
     visible: messages(),
+    moreHidden: elements.notificationMore.classList.contains('d-none'),
+    moreLabel: elements.notificationMore.textContent,
     count: elements.notificationCount.textContent,
     badge: elements.notificationBadge.textContent,
     badgeHidden: elements.notificationBadge.classList.contains('d-none'),
@@ -221,6 +225,13 @@ const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 (async () => {
   await wait(20);
   const initial = snapshot();
+  let expanded, collapsed;
+  if (config.toggleMore) {
+    elements.notificationMore.listeners.click();
+    expanded = snapshot();
+    elements.notificationMore.listeners.click();
+    collapsed = snapshot();
+  }
 
   sources[0].emit('notification', {
     data: JSON.stringify(notification(3, 'Live newer')),
@@ -244,6 +255,16 @@ const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
   await wait(5);
   const afterDropdown = snapshot();
 
+  let afterTick = null;
+  let afterClick = null;
+  if (config.singleRead) {
+    const current = elements.notificationList.children[0];
+    await current.children.find(child => child.attributes['aria-label'] === 'Mark as read').listeners.click();
+    afterTick = snapshot();
+    await elements.notificationList.children[1].children[0].listeners.click({ preventDefault() {} });
+    afterClick = snapshot();
+  }
+
   elements.notificationMarkRead.listeners['click']();
   await wait(5);
   const afterMarkRead = snapshot();
@@ -253,7 +274,7 @@ const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
   const afterError = snapshot();
 
   console.log(JSON.stringify({
-    initial, afterLive, afterDuplicates, afterDropdown, afterMarkRead, afterError
+    initial, expanded, collapsed, afterLive, afterDuplicates, afterDropdown, afterTick, afterClick, afterMarkRead, afterError, navigation
   }));
 })().catch((error) => {
   console.error(error);
@@ -274,6 +295,16 @@ def _run_scenario(config: dict[str, object] | None = None) -> dict:
     )
     assert result.returncode == 0, result.stderr
     return json.loads(result.stdout)
+
+
+def test_tick_and_notification_click_update_the_unread_badge() -> None:
+    report = _run_scenario({"singleRead": True})
+
+    assert report["afterDropdown"]["badge"] == "3"
+    assert report["afterTick"]["badge"] == "2"
+    assert report["afterClick"]["badge"] == "1"
+    assert report["navigation"] == "/notifications/2"
+    assert report["afterMarkRead"]["badgeHidden"] is True
 
 
 def test_script_delivers_reconnects_and_deduplicates_by_id() -> None:
@@ -317,8 +348,8 @@ def test_script_delivers_reconnects_and_deduplicates_by_id() -> None:
     assert report["afterMarkRead"]["label"] == "Notifications"
     assert report["afterMarkRead"]["count"] == "All caught up"
     assert report["afterMarkRead"]["unreadRows"] == 0
-    assert report["afterMarkRead"]["markReadHidden"] is True
-    assert report["afterMarkRead"]["markReadDisabled"] is False
+    assert report["afterMarkRead"]["markReadHidden"] is False
+    assert report["afterMarkRead"]["markReadDisabled"] is True
     assert report["afterMarkRead"]["inboxCalls"] == 1
     assert report["afterMarkRead"]["markReadCalls"] == 1
     assert report["afterMarkRead"]["csrfHeader"] == "test-csrf-token"
@@ -347,7 +378,8 @@ def test_zero_notifications_hide_the_badge() -> None:
     assert initial["badge"] == "0"
     assert initial["badgeHidden"] is True
     assert initial["label"] == "Notifications"
-    assert initial["markReadHidden"] is True
+    assert initial["markReadHidden"] is False
+    assert initial["markReadDisabled"] is True
     assert initial["status"] == "You have no notifications yet."
 
 
@@ -362,11 +394,22 @@ def test_zero_notifications_hide_the_badge() -> None:
 def test_badge_shows_unread_count_until_99_then_caps(total: int, badge: str) -> None:
     initial = _run_scenario({"initial": list(range(1, total + 1))})["initial"]
 
-    assert len(initial["visible"]) == total
+    assert len(initial["visible"]) == min(total, 5)
     assert initial["badge"] == badge
     assert initial["badgeHidden"] is False
     assert initial["label"] == f"Notifications, {total} unread"
     assert initial["count"] == f"{total} unread"
+
+
+def test_notification_preview_expands_and_collapses() -> None:
+    report = _run_scenario({"initial": list(range(1, 8)), "toggleMore": True})
+
+    assert report["initial"]["moreLabel"] == "View more"
+    assert report["initial"]["moreHidden"] is False
+    assert len(report["expanded"]["visible"]) == 7
+    assert report["expanded"]["moreLabel"] == "See less"
+    assert report["collapsed"]["visible"] == report["initial"]["visible"]
+    assert report["collapsed"]["count"] == "7 unread"
 
 
 def test_read_notifications_do_not_raise_the_indicator() -> None:
@@ -417,7 +460,8 @@ def test_opening_dropdown_keeps_unread_until_mark_read_button_is_clicked() -> No
     assert after_mark_read["badgeHidden"] is True
     assert after_mark_read["label"] == "Notifications"
     assert after_mark_read["count"] == "All caught up"
-    assert after_mark_read["markReadHidden"] is True
+    assert after_mark_read["markReadHidden"] is False
+    assert after_mark_read["markReadDisabled"] is True
     assert after_mark_read["markReadCalls"] == 1
     assert after_mark_read["visible"] == after_live["visible"]
     assert after_mark_read["inboxCalls"] == after_live["inboxCalls"] == 1

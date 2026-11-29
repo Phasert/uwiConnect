@@ -162,6 +162,42 @@ def test_web_rejection_creates_an_unread_bell_notification_for_the_author() -> N
     assert rows[0]["event_type"] == LISTING_REJECTED
     assert rows[0]["is_read"] is False
     assert "Improve the title" in rows[0]["message"]
+    notice = rows[0]["id"]
+    assert client.post(f"/api/notifications/{notice}/read").status_code == 200
+    detail = client.get(f"/notifications/{notice}")
+    assert detail.url.path == "/app/dashboard"
+    assert detail.url.params["listing_id"] == str(listing_id)
+    assert "data-open-details" in detail.text
+    assert "Improve the title" in detail.text
+    _login(OTHER_EMAIL, ALUMNI_PASSWORD)
+    assert client.post(f"/api/notifications/{notice}/read").status_code == 404
+    assert client.get(f"/notifications/{notice}").status_code == 404
+
+
+def test_approved_alert_opens_listing_and_single_read_persists() -> None:
+    user_id = _login(ALUMNI_EMAIL, ALUMNI_PASSWORD)["id"]
+    _add_notification(user_id, "Leave this unread", "single-read-test")
+    submitted = client.post("/api/boards/listings", json=complete_listing_payload(
+        {"kind": "event", "title": "Approved event link", "body": "Event details"}
+    ))
+    listing_id = submitted.json()["listing"]["id"]
+    _login(ADMIN_EMAIL, ADMIN_PASSWORD)
+    assert client.post(f"/api/admin/listings/{listing_id}/publish").status_code == 200
+    _login(ALUMNI_EMAIL, ALUMNI_PASSWORD)
+    rows = client.get("/api/notifications").json()["notifications"]
+    notice = next(row for row in rows if "Approved event link" in row["message"])
+    assert notice["is_read"] is False
+    assert client.post(f"/api/notifications/{notice['id']}/read").status_code == 200
+    detail = client.get(f"/notifications/{notice['id']}")
+    assert detail.url.path == "/app"
+    assert detail.url.params["listing_id"] == str(listing_id)
+    assert "Event details" in detail.text
+    assert "Seed Software Role" in detail.text
+    assert detail.text.count("data-open-board-details\n") == 1
+    _login(ALUMNI_EMAIL, ALUMNI_PASSWORD)
+    inbox = {row["message"]: row["is_read"] for row in client.get("/api/notifications").json()["notifications"]}
+    assert inbox[notice["message"]] is True
+    assert inbox["Leave this unread"] is False
 
 
 def test_existing_database_gains_read_column_with_legacy_rows_marked_read(
@@ -193,6 +229,7 @@ def test_existing_database_gains_read_column_with_legacy_rows_marked_read(
         for column in inspect(legacy_engine).get_columns("notification")
     }
     assert "is_read" in columns
+    assert "listing_id" in columns
     with legacy_engine.connect() as connection:
         value = connection.execute(text("SELECT is_read FROM notification")).scalar()
         assert value == 1

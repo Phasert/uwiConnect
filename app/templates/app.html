@@ -125,6 +125,9 @@
       </a>
     </div>
     <p class="board-results-count">{{ visible_total }} result{% if visible_total != 1 %}s{% endif %}</p>
+    {% if listing_unavailable %}
+    <p role="status">This listing is no longer available. <a href="{{ url_for('user_home_view') }}">Back to Alumni boards</a>.</p>
+    {% endif %}
   </nav>
 
   <div class="board-grid">
@@ -161,6 +164,7 @@
             <span></span>
             {% endif %}
             <button type="button" class="board-details-button" data-board-details="board-details-{{ loop.index }}"
+                    {% if opened_listing == listing.id %}data-open-board-details{% endif %}
                     aria-label="View details for {{ listing.title|e }}" aria-haspopup="dialog">View details</button>
           </div>
         </div>
@@ -244,5 +248,6 @@ document.querySelectorAll('[data-board-details]').forEach(function (button) {
   if (!dialog) return;
   button.addEventListener('click', function () { dialog.showModal(); });
 });
+document.querySelector('[data-open-board-details]')?.click();
 </script>
 {% endblock %}

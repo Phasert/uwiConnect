@@ -1,0 +1,12 @@
+{% extends "authenticated-base.html" %}
+{% block title %}Notification · UWI Connect{% endblock %}
+{% block subpage_content %}
+<h1>Notification</h1>
+{% if item %}
+<p>{{ item.message|e }}</p>
+{% if item.event_type.startswith('listing.') %}<p>The linked listing is unavailable.</p>{% endif %}
+{% else %}
+<p>This notification is unavailable.</p>
+{% endif %}
+<a class="btn btn-outline-primary" href="{{ back_url|e }}">Back to {{ back_label }}</a>
+{% endblock %}

@@ -905,6 +905,8 @@ a {
   display: inline-flex;
   align-items: center;
   justify-content: center;
+  width: 2rem;
+  height: 2rem;
   color: var(--brand-sidebar-text);
   line-height: 1;
 }
@@ -926,14 +928,12 @@ a {
   fill: currentColor;
 }
 
-.app-notification-bell--unread svg {
-  color: var(--brand-danger);
-}
-
-.app-notification-badge {
+.app-notification-bell .app-notification-badge {
   position: absolute;
-  top: -0.35rem;
-  right: -0.55rem;
+  top: -0.125rem;
+  left: calc(50% + 0.2rem);
+  min-width: 1rem;
+  padding: 0.18rem 0.28rem;
   font-size: 0.65rem;
   line-height: 1;
 }
@@ -951,16 +951,37 @@ a {
 }
 
 .app-notification-item {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  column-gap: 0.5rem;
   padding: 0.7rem 1rem;
   border-top: 1px solid color-mix(in srgb, var(--brand-ink) 12%, transparent);
 }
 
-.app-notification-message {
+.app-notification-panel .app-notification-message,
+.app-notification-panel .app-notification-message:is(:hover, :focus-visible) {
+  display: block;
+  padding: 0;
+  border: 0;
+  color: var(--brand-ink);
+  font-size: 0.875rem;
+  line-height: 1.4;
+  text-decoration: none;
   overflow-wrap: anywhere;
 }
 
+.app-notification-item:hover {
+  background-color: color-mix(in srgb, var(--brand-ink) 5%, white);
+}
+
+.app-notification-tick {
+  align-self: center;
+}
+
 .app-notification-meta {
+  display: block;
   margin-top: 0.2rem;
+  font-size: 0.75rem;
 }
 
 .app-notification-item--unread {

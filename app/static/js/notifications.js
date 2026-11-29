@@ -12,6 +12,7 @@
   const badge = document.getElementById('notificationBadge');
   const count = document.getElementById('notificationCount');
   const markReadButton = document.getElementById('notificationMarkRead');
+  const moreButton = document.getElementById('notificationMore');
   const url = menu.dataset.notificationsUrl || '/api/notifications';
   const streamUrl = menu.dataset.streamUrl || '/api/notifications/stream';
   const markReadUrl = menu.dataset.markReadUrl || '/api/notifications/mark-read';
@@ -19,6 +20,7 @@
   const loginUrl = menu.dataset.loginUrl || '/login';
   const controller = new AbortController();
   const items = new Map();
+  const individuallyRead = new Set();
 
   const INITIAL_RECONNECT_DELAY_MS = 1000;
   const MAX_RECONNECT_DELAY_MS = 15000;
@@ -27,6 +29,7 @@
   let reconnectTimer = null;
   let reconnectDelay = INITIAL_RECONNECT_DELAY_MS;
   let loaded = false;
+  let showAll = false;
   let handlingError = false;
   let pageHidden = false;
   let stopped = false;
@@ -97,6 +100,7 @@
   }
 
   function coerceReadState(item) {
+    if (individuallyRead.has(item.id)) item.is_read = true;
     const numericId = Number(item.id);
     if (
       readThroughId > 0 &&
@@ -126,12 +130,20 @@
     const row = document.createElement('li');
     row.className = 'app-notification-item';
 
-    const message = document.createElement('div');
+    const message = document.createElement('a');
     message.className = 'app-notification-message small';
-    message.textContent = item.message;
+    const title = document.createElement('span');
+    title.textContent = item.message;
+    message.appendChild(title);
+    message.href = '/notifications/' + encodeURIComponent(item.id);
+    message.addEventListener('click', async function (event) {
+      if (item.is_read || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+      event.preventDefault();
+      if (await markItemRead(item)) window.location.assign(message.href);
+    });
     row.appendChild(message);
 
-    const meta = document.createElement('div');
+    const meta = document.createElement('span');
     meta.className = 'app-notification-meta text-body-secondary small';
     const parts = [];
     if (item.event_type) {
@@ -143,14 +155,24 @@
     }
     meta.textContent = parts.join(' · ');
     if (meta.textContent) {
-      row.appendChild(meta);
+      message.appendChild(meta);
     }
     if (!item.is_read) {
       row.classList.add('app-notification-item--unread');
-      const flag = document.createElement('span');
-      flag.className = 'badge text-bg-danger app-notification-new small';
-      flag.textContent = 'New';
-      row.appendChild(flag);
+      const tick = document.createElement('button');
+      tick.type = 'button';
+      tick.className = 'btn btn-sm btn-outline-primary app-notification-tick';
+      tick.textContent = '✓';
+      tick.setAttribute('aria-label', 'Mark as read');
+      tick.addEventListener('click', async function () {
+        tick.disabled = true;
+        if (await markItemRead(item)) {
+          list.querySelector('a[href="/notifications/' + encodeURIComponent(item.id) + '"]')?.focus();
+        } else {
+          tick.disabled = false;
+        }
+      });
+      row.appendChild(tick);
     }
     return row;
   }
@@ -184,7 +206,7 @@
     badge.textContent = unread > 99 ? '99+' : String(unread);
     badge.classList.toggle('d-none', unread === 0);
     if (markReadButton) {
-      markReadButton.classList.toggle('d-none', unread === 0);
+      markReadButton.disabled = unread === 0;
     }
     bell.classList.toggle('app-notification-bell--unread', unread > 0);
     bell.setAttribute(
@@ -199,18 +221,25 @@
   }
 
   function render(notifications) {
-    const sorted = Array.from(notifications).sort(compareItems);
+    const seen = new Set();
+    const sorted = Array.from(notifications).sort(compareItems).filter(function (item) {
+      const key = itemKey(item);
+      if (seen.has(key)) return false;
+      seen.add(key);
+      return true;
+    });
     clear(list);
 
-    const seen = new Set();
-    sorted.forEach(function (item) {
-      const key = itemKey(item);
-      if (seen.has(key)) {
-        return;
-      }
-      seen.add(key);
+    const hasMore = sorted.length > 5;
+    if (!hasMore) showAll = false;
+    (showAll ? sorted : sorted.slice(0, 5)).forEach(function (item) {
       list.appendChild(createItem(item));
     });
+    if (moreButton) {
+      moreButton.classList.toggle('d-none', !hasMore);
+      moreButton.textContent = showAll ? 'See less' : 'View more';
+      moreButton.setAttribute('aria-expanded', String(showAll));
+    }
 
     updateIndicators(sorted);
     if (sorted.length === 0) {
@@ -339,6 +368,30 @@
     scheduleReconnect();
   }
 
+  async function markItemRead(item) {
+    try {
+      const response = await fetch(url + '/' + encodeURIComponent(item.id) + '/read', {
+        method: 'POST',
+        credentials: 'same-origin',
+        headers: { Accept: 'application/json', 'X-CSRF-Token': csrfToken },
+        signal: controller.signal
+      });
+      if (response.status === 401) {
+        redirectToLogin();
+        return false;
+      }
+      if (!response.ok) throw new Error('Request failed');
+      individuallyRead.add(item.id);
+      const current = items.get(item.id);
+      if (current) current.is_read = true;
+      renderItems();
+      return true;
+    } catch (error) {
+      if (error.name !== 'AbortError') setStatus('Could not mark this notification as read. Please try again.', true);
+      return false;
+    }
+  }
+
   async function markAllRead() {
     if (stopped || unreadCount() === 0) {
       return false;
@@ -389,7 +442,7 @@
         return false;
       } finally {
         if (markReadButton) {
-          markReadButton.disabled = false;
+          markReadButton.disabled = unreadCount() === 0;
         }
         markReadPromise = null;
       }
@@ -443,6 +496,13 @@
   if (markReadButton) {
     markReadButton.addEventListener('click', function () {
       markAllRead();
+    });
+  }
+
+  if (moreButton) {
+    moreButton.addEventListener('click', function () {
+      showAll = !showAll;
+      renderItems();
     });
   }
 

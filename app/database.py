@@ -69,6 +69,9 @@ def _ensure_notification_read_column() -> None:
     if "notification" not in inspector.get_table_names():
         return
     columns = {column["name"] for column in inspector.get_columns("notification")}
+    if "listing_id" not in columns:
+        with engine.begin() as conn:
+            conn.execute(text("ALTER TABLE notification ADD COLUMN listing_id INTEGER"))
     if "is_read" not in columns:
         with engine.begin() as conn:
             conn.execute(
