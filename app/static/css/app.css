@@ -284,7 +284,6 @@ a {
 
 .btn-landing:focus-visible,
 .landing-nav .nav-link:focus-visible,
-.landing-card-link:focus-visible,
 .landing-foot a:focus-visible {
   outline: 3px solid var(--brand-accent);
   outline-offset: 3px;
@@ -329,6 +328,16 @@ a {
   color: var(--brand-accent);
 }
 
+.btn-landing-ghost-light {
+  color: var(--brand-bg);
+  border-color: color-mix(in srgb, var(--brand-bg) 45%, transparent);
+}
+
+.btn-landing-ghost-light:hover {
+  color: var(--brand-accent-2);
+  border-color: var(--brand-accent-2);
+}
+
 .landing-section {
   padding: clamp(2.75rem, 6vw, 4.5rem) clamp(1.25rem, 4vw, 3rem);
   background: var(--brand-surface);
@@ -337,7 +346,6 @@ a {
 .landing-section-alt {
   background: #fff;
   border-top: 1px solid #dfe6ef;
-  border-bottom: 1px solid #dfe6ef;
 }
 
 .landing-section-title {
@@ -382,53 +390,6 @@ a {
   font-weight: 700;
 }
 
-.landing-feature-card {
-  padding: 1rem;
-  margin-bottom: 0.75rem;
-  background: #fff;
-  border: 1px solid #dfe6ef;
-  border-left: 3px solid var(--brand-accent);
-  border-radius: var(--brand-radius);
-  box-shadow: 0 0.25rem 0.75rem rgba(16, 43, 74, 0.06);
-}
-
-.landing-badge {
-  display: inline-block;
-  padding: 0.2rem 0.5rem;
-  border-radius: 999px;
-  font-size: 0.75rem;
-  font-weight: 600;
-  background: #e8eef7;
-  color: var(--brand-bg);
-  border: 1px solid #ccd9e8;
-}
-
-.landing-badge-event {
-  background: #f8f0d8;
-  color: #6b4f0a;
-  border-color: #e3cd92;
-}
-
-.landing-card-link {
-  font-size: 0.9rem;
-  font-weight: 600;
-  color: var(--brand-bg);
-  text-decoration: underline;
-  text-underline-offset: 2px;
-}
-
-.landing-card-link:hover {
-  color: var(--brand-accent-2);
-}
-
-.landing-empty {
-  padding: 1rem;
-  border: 1px dashed #c8d5e4;
-  border-radius: var(--brand-radius);
-  color: var(--brand-muted);
-  background: #fff;
-}
-
 .landing-foot {
   position: relative;
   z-index: 1;
@@ -445,13 +406,13 @@ a {
   margin-bottom: 0.2rem;
 }
 
-.landing-foot-links a {
+.landing-foot a {
   color: #fff;
   text-decoration: underline;
   text-underline-offset: 2px;
 }
 
-.landing-foot-links a:hover {
+.landing-foot a:hover {
   color: var(--brand-accent);
 }
 
