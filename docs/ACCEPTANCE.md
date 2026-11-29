@@ -24,3 +24,5 @@ Derived from elicitable stakeholder needs (Phase 1). Instructor private defects 
 ## Notifications
 
 11. Listing-publish and campaign-send share one consistent notification mechanism (subjects emit; subscribers react) so adding a new channel later does not require copy-pasting fan-out logic.
+12. Rejecting a pending submission creates a private in-app bell notification for the submitting alumnus only.
+13. The bell shows an unread indicator until the alumni uses the panel's "Mark all as read" button, which clears the indicator.

@@ -16,7 +16,7 @@ from tests.listing_auth_helpers import login
 OWNER_EMAIL = "alumni.verified@my.uwi.edu"
 OTHER_EMAIL = "alumni.other@uwi.edu"
 PASSWORD = "alumni-dev"
-INBOX_FIELDS = {"id", "user_id", "event_type", "message", "created_at"}
+INBOX_FIELDS = {"id", "user_id", "event_type", "message", "created_at", "is_read"}
 
 
 def setup_module() -> None:

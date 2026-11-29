@@ -158,7 +158,15 @@ def test_notifications_appear_in_existing_inbox_with_unchanged_shape(wired):
 
     inbox = notifications.inbox(user.id)
     assert len(inbox) == 1
-    assert set(inbox[0]) == {"id", "user_id", "event_type", "message", "created_at"}
+    assert set(inbox[0]) == {
+        "id",
+        "user_id",
+        "event_type",
+        "message",
+        "created_at",
+        "is_read",
+    }
+    assert inbox[0]["is_read"] is False
     assert inbox[0]["event_type"] == LISTING_PUBLISHED
     assert inbox[0]["message"] == "New event"
 

@@ -9,14 +9,18 @@ logger = logging.getLogger(__name__)
 
 LISTING_PUBLISHED = "listing.published"
 CAMPAIGN_SENT = "campaign.sent"
+LISTING_REJECTED = "listing.rejected"
 LISTING_WARNING = "listing.warning"
 LISTING_REMOVED = "listing.removed"
 
-MODERATION_EVENT_TYPES = frozenset({LISTING_WARNING, LISTING_REMOVED})
+MODERATION_EVENT_TYPES = frozenset(
+    {LISTING_REJECTED, LISTING_WARNING, LISTING_REMOVED}
+)
 
 NotificationEventType = Literal[
     "listing.published",
     "campaign.sent",
+    "listing.rejected",
     "listing.warning",
     "listing.removed",
 ]
