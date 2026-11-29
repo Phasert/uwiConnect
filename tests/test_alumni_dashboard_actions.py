@@ -69,6 +69,36 @@ def _action_buttons(html):
     return parser.buttons
 
 
+def _confirmation_dialog_buttons(html):
+    class ConfirmationButtonParser(HTMLParser):
+        def __init__(self):
+            super().__init__()
+            self.in_dialog = False
+            self.in_form = False
+            self.buttons = {}
+
+        def handle_starttag(self, tag, attrs):
+            attrs = dict(attrs)
+            if tag == "dialog" and attrs.get("id") == "confirmation-dialog":
+                self.in_dialog = True
+            elif tag == "form" and self.in_dialog:
+                self.in_form = True
+            elif tag == "button" and self.in_form:
+                value = attrs.get("value")
+                if value:
+                    self.buttons[value] = attrs
+
+        def handle_endtag(self, tag):
+            if tag == "form":
+                self.in_form = False
+            elif tag == "dialog":
+                self.in_dialog = False
+
+    parser = ConfirmationButtonParser()
+    parser.feed(html)
+    return parser.buttons
+
+
 def test_edit_button_only_for_pending_and_rejected(client, monkeypatch):
     def fake_list_by_author(author_id):
         return [
@@ -296,6 +326,22 @@ def test_dashboard_contains_agreed_api_contract_and_feedback(client, monkeypatch
     assert 'data-csrf-token="' in page.text
     assert "data-user-id" not in page.text
     assert "X-User-Id" not in page.text
+
+
+def test_confirmation_cancel_does_not_require_reason(client, monkeypatch):
+    def fake_list_by_author(author_id):
+        return [_sample_listing(9, status="published")]
+
+    monkeypatch.setattr(
+        "app.routers.user_home.boards.list_by_author", fake_list_by_author
+    )
+    page = _login(client).get("/app/dashboard")
+    buttons = _confirmation_dialog_buttons(page.text)
+
+    assert "cancel" in buttons
+    assert "confirm" in buttons
+    assert "formnovalidate" in buttons["cancel"]
+    assert "formnovalidate" not in buttons["confirm"]
 
 
 def test_successful_actions_refresh_and_preserve_feedback(client, monkeypatch):
