@@ -8,7 +8,6 @@ from app.database import engine
 from app.main import app
 from app.models.notification import Notification
 from app.seed import seed
-from app.services import board_auth
 from tests.listing_auth_helpers import login as authenticate
 
 ALUMNI_EMAIL = "alumni.verified@my.uwi.edu"
@@ -45,16 +44,26 @@ def test_bell_is_rendered_on_authenticated_alumni_pages(alumni_client):
         assert 'id="notificationPanel"' in page.text
 
 
-def test_bell_does_not_break_admin_dashboard_layout():
+def test_bell_is_rendered_on_every_admin_page():
     client = TestClient(app)
     authenticate(client, ADMIN_EMAIL, ADMIN_PASSWORD)
 
-    page = client.get("/admin")
+    pages = (
+        ("/admin", "Admin overview"),
+        ("/admin/moderation", 'id="moderation"'),
+        ("/admin/revisions", 'id="revisions"'),
+        ("/admin/deletions", 'id="deletions"'),
+        ("/admin/campaigns", 'id="campaigns"'),
+    )
+    for path, marker in pages:
+        page = client.get(path)
 
-    assert page.status_code == 200
-    assert "Admin dashboard" in page.text
-    assert 'id="notificationMenu"' in page.text
-    assert 'id="moderation"' in page.text
+        assert page.status_code == 200
+        assert marker in page.text
+        assert 'id="notificationMenu"' in page.text
+        assert 'id="notificationBell"' in page.text
+        assert 'id="notificationPanel"' in page.text
+        assert page.text.count("notifications.js") == 1
 
 
 def test_anonymous_user_has_no_bell_and_cannot_open_protected_pages():
@@ -111,7 +120,7 @@ def test_script_uses_cookie_auth_sse_and_id_dedupe():
 
 
 def test_merged_inbox_shape_still_has_no_read_status(alumni_client):
-    user_id = board_auth.login(ALUMNI_EMAIL, ALUMNI_PASSWORD)["id"]
+    user_id = authenticate(alumni_client, ALUMNI_EMAIL, ALUMNI_PASSWORD)["id"]
     with Session(engine) as session:
         session.add(
             Notification(

@@ -1,13 +1,17 @@
+import re
+
 import pytest
 from csrf_test_helpers import csrf_token_from_html
 from fastapi.testclient import TestClient
-from sqlmodel import Session
+from sqlmodel import Session, select
 
 from app.database import engine
 from app.main import app
 from app.models.listing import Listing
+from app.models.user import User
 from app.seed import seed
 from app.services import accounts, board_auth, boards
+from app.utilities.security import create_access_token
 
 ALUMNI_EMAIL = "alumni.verified@my.uwi.edu"
 ADMIN_EMAIL = "admin@uwi.edu"
@@ -62,6 +66,34 @@ def test_dashboard_requires_login(client):
     assert response.status_code == 401
 
 
+def test_dashboard_links_to_separate_submission_page(client):
+    page = _login(client, ALUMNI_EMAIL).get("/app/dashboard")
+
+    assert page.status_code == 200
+    assert 'href="http://testserver/app/dashboard/submit">Create submission</a>' in page.text
+    assert 'id="listingSubmissionForm"' not in page.text
+
+
+def test_alumni_can_navigate_between_dashboard_and_boards(client):
+    client = _login(client, ALUMNI_EMAIL)
+
+    dashboard = client.get("/app/dashboard")
+    assert dashboard.status_code == 200
+    assert re.search(
+        r'<a class="app-nav-link is-active" href="[^"]*/app/dashboard">My submissions</a>',
+        dashboard.text,
+    )
+    assert re.search(r'href="[^"]*/app">Browse boards</a>', dashboard.text)
+
+    boards = client.get("/app")
+    assert boards.status_code == 200
+    assert re.search(
+        r'<a class="app-nav-link is-active" href="[^"]*/app">Browse boards</a>',
+        boards.text,
+    )
+    assert re.search(r'href="[^"]*/app/dashboard">My submissions</a>', boards.text)
+
+
 def test_dashboard_shows_own_listings_with_statuses(client):
     alum_id = _user_id(ALUMNI_EMAIL)
     _add_listing(alum_id, title="Published Alumni Event", kind="event", status="published")
@@ -80,9 +112,31 @@ def test_dashboard_shows_own_listings_with_statuses(client):
     assert "Rejected" in page.text
 
 
+def test_dashboard_combines_keyword_type_and_status_filters(client):
+    author_id = _user_id(ALUMNI_EMAIL)
+    _add_listing(author_id, title="Research workshop", kind="event", status="published")
+    _add_listing(author_id, title="Research vacancy", kind="job", status="published")
+    _add_listing(author_id, title="Research seminar", kind="event", status="pending")
+    _add_listing(_user_id(ADMIN_EMAIL, "admin-dev"), title="Research fair", kind="event", status="published")
+    client = _login(client, ALUMNI_EMAIL)
+    filters = {"q": "RESEARCH", "kind": "event", "listing_status": "published"}
+
+    page = client.get("/app/dashboard", params=filters)
+
+    assert page.status_code == 200
+    assert "Research workshop" in page.text
+    for title in ("Research vacancy", "Research seminar", "Research fair"):
+        assert title not in page.text
+    assert 'value="event" selected' in page.text
+    assert 'value="published" selected' in page.text
+    empty = client.get("/app/dashboard", params={**filters, "q": "no matching title"})
+    assert "No submissions match your search." in empty.text
+
+
 def test_dashboard_hides_other_users_listings(client):
     admin_id = _user_id(ADMIN_EMAIL, "admin-dev")
-    other_id = _user_id(UNVERIFIED_EMAIL)
+    with Session(engine) as session:
+        other_id = session.exec(select(User.id).where(User.email == UNVERIFIED_EMAIL)).one()
     _add_listing(admin_id, title="Admin Secret Job", kind="job", status="published")
     _add_listing(
         other_id,
@@ -113,8 +167,10 @@ def test_dashboard_with_no_submissions_shows_message(client):
 
 
 def test_unverified_alumni_cannot_access_dashboard(client):
-    page = _login(client, UNVERIFIED_EMAIL).get("/app/dashboard")
-    assert page.status_code == 403
+    with Session(engine) as session:
+        user_id = session.exec(select(User.id).where(User.email == UNVERIFIED_EMAIL)).one()
+    client.cookies.set("access_token", create_access_token({"sub": str(user_id)}))
+    assert client.get("/app/dashboard").status_code == 401
 
 
 def test_list_by_author_returns_only_that_authors_listings(client):

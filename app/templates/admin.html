@@ -1,325 +1,201 @@
 {% extends "authenticated-base.html" %}
-{% block title %}Admin · UWI Connect{% endblock %}
+{% from "partials/admin_macros.html" import listing_kind_label with context %}
+{% block title %}Admin overview · UWI Connect{% endblock %}
 
-{% block subpage_content %}
-<h1>Admin dashboard</h1>
-<p>Review submissions, deletion requests and campaigns using your administrator session.</p>
-
-<nav class="d-flex flex-wrap gap-2 mb-4" aria-label="Admin sections">
-  <a class="btn btn-sm btn-outline-primary" href="#moderation">Listing moderation</a>
-  <a class="btn btn-sm btn-outline-primary" href="#deletions">Deletion requests</a>
-  <a class="btn btn-sm btn-outline-primary" href="#revisions">Revision requests</a>
-  <a class="btn btn-sm btn-outline-primary" href="#campaigns">Campaigns</a>
-</nav>
-
-<section class="mb-4" aria-labelledby="overviewHeading">
-  <h2 id="overviewHeading" class="h5">Overview</h2>
-  <div class="row g-3">
-    <div class="col-6 col-lg-3">
-      <div class="card h-100">
-        <div class="card-body">
-          <div class="text-body-secondary small">Awaiting review</div>
-          <div class="fs-3 fw-semibold">{{ pending_count }}</div>
-        </div>
-      </div>
-    </div>
-    <div class="col-6 col-lg-3">
-      <div class="card h-100">
-        <div class="card-body">
-          <div class="text-body-secondary small">Deletion requests</div>
-          <div class="fs-3 fw-semibold">{{ deletion_count }}</div>
-        </div>
-      </div>
-    </div>
-    <div class="col-6 col-lg-3">
-      <div class="card h-100">
-        <div class="card-body">
-          <div class="text-body-secondary small">Published listings</div>
-          <div class="fs-3 fw-semibold">{{ published_count }}</div>
-        </div>
-      </div>
-    </div>
-    <div class="col-6 col-lg-3">
-      <div class="card h-100">
-        <div class="card-body">
-          <div class="text-body-secondary small">Campaigns sent</div>
-          <div class="fs-3 fw-semibold">{{ campaign_counts.sent }}</div>
-        </div>
-      </div>
-    </div>
-  </div>
-</section>
-
-<section class="card mb-4" id="moderation" aria-labelledby="moderationHeading">
-  <div class="card-body">
-    <h2 id="moderationHeading" class="h5">Listing moderation</h2>
-    <p class="text-body-secondary small">Approve or reject job and event submissions. Rejection reasons are shown to the submitting alumnus.</p>
-    {% if pending_listings %}
-    <div class="table-responsive">
-      <table class="table table-striped align-middle">
-        <thead>
-          <tr>
-            <th scope="col">Type</th>
-            <th scope="col">Title</th>
-            <th scope="col">Submitted by</th>
-            <th scope="col">Description</th>
-            <th scope="col">Details</th>
-            <th scope="col">Actions</th>
-          </tr>
-        </thead>
-        <tbody>
-          {% for listing in pending_listings %}
-          <tr>
-            <td><span class="badge bg-secondary">{{ listing.kind | capitalize }}</span></td>
-            <td>{{ listing.title }}</td>
-            <td>{{ authors.get(listing.author_id, 'Unknown author') }}</td>
-            <td>{{ listing.body }}</td>
-            <td>
-              <ul class="list-unstyled small mb-0">
-                {% if listing.company_name %}<li><strong>Company:</strong> {{ listing.company_name }}</li>{% endif %}
-                {% if listing.location %}<li><strong>Location:</strong> {{ listing.location }}</li>{% endif %}
-                {% if listing.category %}<li><strong>Category:</strong> {{ listing.category }}</li>{% endif %}
-                {% if listing.kind == 'job' %}
-                  {% if listing.faculty %}<li><strong>Faculty:</strong> {{ listing.faculty }}</li>{% endif %}
-                  {% if listing.department %}<li><strong>Department:</strong> {{ listing.department }}</li>{% endif %}
-                  {% if listing.application_deadline %}<li><strong>Application deadline:</strong> {{ listing.application_deadline }}</li>{% endif %}
-                  {% if listing.application_instructions %}<li><strong>How to apply:</strong> {{ listing.application_instructions }}</li>{% endif %}
-                {% else %}
-                  {% if listing.event_date %}<li><strong>Event date:</strong> {{ listing.event_date }}</li>{% endif %}
-                  {% if listing.event_time %}<li><strong>Event time:</strong> {{ listing.event_time }}</li>{% endif %}
-                  {% if listing.registration_information %}<li><strong>Registration:</strong> {{ listing.registration_information }}</li>{% endif %}
-                {% endif %}
-              </ul>
-            </td>
-            <td>
-              <form method="post" action="{{ url_for('admin_publish_listing', listing_id=listing.id) }}" data-admin-action class="mb-2">
-                <input type="hidden" name="csrf_token" value="{{ get_csrf_token(request)|e }}">
-                <button type="submit" class="btn btn-sm btn-success">Approve</button>
-              </form>
-              <form method="post" action="{{ url_for('admin_reject_listing', listing_id=listing.id) }}" data-admin-action>
-                <input type="hidden" name="csrf_token" value="{{ get_csrf_token(request)|e }}">
-                <label class="form-label small" for="rejectReason{{ listing.id }}">Rejection reason</label>
-                <textarea class="form-control form-control-sm mb-1" id="rejectReason{{ listing.id }}" name="rejection_reason" rows="2" placeholder="Explain what needs to change"></textarea>
-                <button type="submit" class="btn btn-sm btn-outline-danger">Reject</button>
-              </form>
-            </td>
-          </tr>
-          {% endfor %}
-        </tbody>
-      </table>
-    </div>
-    {% else %}
-    <div class="alert alert-info mb-0" role="status">No job or event listings are awaiting review.</div>
-    {% endif %}
-  </div>
-</section>
-
-<section class="card mb-4" id="deletions" aria-labelledby="deletionHeading">
-  <div class="card-body">
-    <h2 id="deletionHeading" class="h5">Deletion requests</h2>
-    <p class="text-body-secondary small">Approving a request permanently deletes the listing. This cannot be undone.</p>
-    {% if deletion_requests %}
-    <div class="table-responsive">
-      <table class="table table-striped align-middle">
-        <thead>
-          <tr>
-            <th scope="col">ID</th>
-            <th scope="col">Listing</th>
-            <th scope="col">Type</th>
-            <th scope="col">Author</th>
-            <th scope="col">Publication status</th>
-            <th scope="col">Actions</th>
-          </tr>
-        </thead>
-        <tbody>
-          {% for listing in deletion_requests %}
-          <tr>
-            <td>#{{ listing.id }}</td>
-            <td>{{ listing.title }}</td>
-            <td>{{ listing.kind | capitalize }}</td>
-            <td>{{ authors.get(listing.author_id, 'Unknown author') }}</td>
-            <td>
-              {% if listing.status == 'published' %}
-              <span class="badge bg-success">Published</span>
-              {% else %}
-              <span class="badge bg-secondary">{{ listing.status | capitalize }}</span>
-              {% endif %}
-            </td>
-            <td>
-              <form method="post" action="{{ url_for('admin_approve_deletion', listing_id=listing.id) }}" data-admin-action data-confirm-delete="true" class="d-inline">
-                <input type="hidden" name="csrf_token" value="{{ get_csrf_token(request)|e }}">
-                <button type="submit" class="btn btn-sm btn-danger">Approve deletion</button>
-              </form>
-              <form method="post" action="{{ url_for('admin_deny_deletion', listing_id=listing.id) }}" data-admin-action class="d-inline">
-                <input type="hidden" name="csrf_token" value="{{ get_csrf_token(request)|e }}">
-                <button type="submit" class="btn btn-sm btn-outline-secondary">Deny request</button>
-              </form>
-            </td>
-          </tr>
-          {% endfor %}
-        </tbody>
-      </table>
-    </div>
-    {% else %}
-    <div class="alert alert-info mb-0" role="status">No deletion requests are awaiting review.</div>
-    {% endif %}
-  </div>
-</section>
-
-<section class="card mb-4" id="campaigns" aria-labelledby="campaignHeading">
-  <div class="card-body">
-    <h2 id="campaignHeading" class="h5">Campaign management</h2>
-    <p class="text-body-secondary small">Sending a campaign publishes an in-app Observer notification. This demo does not deliver email.</p>
-
-    <form method="post" action="{{ url_for('admin_create_campaign') }}" data-admin-action class="row g-3 mb-4">
-      <input type="hidden" name="csrf_token" value="{{ get_csrf_token(request)|e }}">
-      <div class="col-12 col-md-6">
-        <label class="form-label" for="campaignSubject">Campaign title</label>
-        <input class="form-control" id="campaignSubject" name="subject" required />
-      </div>
-      <div class="col-12">
-        <label class="form-label" for="campaignBody">Message</label>
-        <textarea class="form-control" id="campaignBody" name="body" rows="3" required></textarea>
-      </div>
-      <div class="col-12">
-        <button type="submit" class="btn btn-primary">Create draft</button>
-      </div>
-    </form>
-
-    {% if campaigns %}
-    <div class="table-responsive">
-      <table class="table table-striped align-middle">
-        <thead>
-          <tr>
-            <th scope="col">ID</th>
-            <th scope="col">Title</th>
-            <th scope="col">Message</th>
-            <th scope="col">Status</th>
-            <th scope="col">Actions</th>
-          </tr>
-        </thead>
-        <tbody>
-          {% for campaign in campaigns %}
-          <tr>
-            <td>#{{ campaign.id }}</td>
-            <td>{{ campaign.subject }}</td>
-            <td class="small">{{ campaign.body }}</td>
-            <td>
-              {% if campaign.status == 'draft' %}
-              <span class="badge bg-secondary">Draft</span>
-              {% elif campaign.status == 'scheduled' %}
-              <span class="badge bg-info text-dark">Scheduled</span>
-              {% elif campaign.status == 'sending' %}
-              <span class="badge bg-warning text-dark">Sending</span>
-              {% elif campaign.status == 'sent' %}
-              <span class="badge bg-success">Sent</span>
-              {% else %}
-              <span class="badge bg-light text-dark">{{ campaign.status | capitalize }}</span>
-              {% endif %}
-              {% if campaign.scheduled_at %}<div class="small text-body-secondary">{{ campaign.scheduled_at }}</div>{% endif %}
-              {% if campaign.sent_at %}<div class="small text-body-secondary">{{ campaign.sent_at }}</div>{% endif %}
-            </td>
-            <td>
-              {% if campaign.status == 'draft' %}
-              <form method="post" action="{{ url_for('admin_send_campaign', campaign_id=campaign.id) }}" data-admin-action class="mb-2">
-                <input type="hidden" name="csrf_token" value="{{ get_csrf_token(request)|e }}">
-                <button type="submit" class="btn btn-sm btn-success">Send now</button>
-              </form>
-              <form method="post" action="{{ url_for('admin_schedule_campaign', campaign_id=campaign.id) }}" data-admin-action data-schedule-form>
-                <input type="hidden" name="csrf_token" value="{{ get_csrf_token(request)|e }}">
-                <label class="form-label small" for="scheduleAt{{ campaign.id }}">Schedule for</label>
-                <input class="form-control form-control-sm mb-1" type="datetime-local" id="scheduleAt{{ campaign.id }}" data-schedule-input />
-                <input type="hidden" name="scheduled_at" />
-                <button type="submit" class="btn btn-sm btn-outline-primary">Schedule</button>
-              </form>
-              {% else %}
-              <span class="text-body-secondary small">No actions available</span>
-              {% endif %}
-            </td>
-          </tr>
-          {% endfor %}
-        </tbody>
-      </table>
-    </div>
-    {% else %}
-    <div class="alert alert-info mb-0" role="status">No campaigns have been created yet.</div>
-    {% endif %}
-  </div>
-</section>
-
-<section class="card mb-4" id="revisions" aria-labelledby="revisionsHeading">
-  <div class="card-body">
-    <h2 id="revisionsHeading" class="h5">Revision requests</h2>
-    <p class="text-body-secondary small">Approve proposed changes or deny them without changing the published listing.</p>
-    {% if revision_requests %}
-    <div class="table-responsive">
-      <table class="table table-striped align-middle">
-        <thead>
-          <tr>
-            <th scope="col">Listing</th>
-            <th scope="col">Requested by</th>
-            <th scope="col">Proposed title</th>
-            <th scope="col">Proposed description</th>
-            <th scope="col">Requested at</th>
-            <th scope="col">Actions</th>
-          </tr>
-        </thead>
-        <tbody>
-          {% for revision in revision_requests %}
-          <tr>
-            <td>#{{ revision.listing_id }}<div class="small text-body-secondary">{{ revision.original.title }}</div></td>
-            <td>{{ authors.get(revision.requesting_author_id, 'Unknown author') }}</td>
-            <td>{{ revision.proposed.title }}</td>
-            <td class="small">{{ revision.proposed.body }}</td>
-            <td class="small">{{ revision.requested_at }}</td>
-            <td>
-              <form method="post" action="{{ url_for('admin_approve_revision', listing_id=revision.listing_id) }}" data-admin-action class="d-inline mb-1">
-                <input type="hidden" name="csrf_token" value="{{ get_csrf_token(request)|e }}">
-                <button type="submit" class="btn btn-sm btn-success">Approve revision</button>
-              </form>
-              <form method="post" action="{{ url_for('admin_deny_revision', listing_id=revision.listing_id) }}" data-admin-action class="d-inline">
-                <input type="hidden" name="csrf_token" value="{{ get_csrf_token(request)|e }}">
-                <button type="submit" class="btn btn-sm btn-outline-secondary">Deny revision</button>
-              </form>
-            </td>
-          </tr>
-          {% endfor %}
-        </tbody>
-      </table>
-    </div>
-    {% else %}
-    <div class="alert alert-info mb-0" role="status">No revision requests are awaiting review.</div>
-    {% endif %}
-  </div>
-</section>
-
-<section class="card mb-4" aria-labelledby="usersHeading">
-  <div class="card-body">
-    <h2 id="usersHeading" class="h5">User management</h2>
-    <p class="text-body-secondary mb-0">Account warnings and revocation will appear when the account-management API is available. No actions are available yet.</p>
-  </div>
-</section>
+{% block external_css %}
+{{ super() }}
+<link href="{{ url_for('static', path='css/admin-dashboard.css') }}" rel="stylesheet">
 {% endblock %}
 
-{% block subpage_scripts %}
-<script>
-document.querySelectorAll('form[data-admin-action]').forEach(function (form) {
-  form.addEventListener('submit', function (event) {
-    if (form.dataset.confirmDelete === 'true' && !window.confirm('Permanently delete this listing? This cannot be undone.')) {
-      event.preventDefault();
-      return;
-    }
-    const scheduleInput = form.querySelector('input[data-schedule-input]');
-    const scheduledAt = form.querySelector('input[name="scheduled_at"]');
-    if (scheduleInput && scheduledAt && scheduleInput.value) {
-      scheduledAt.value = new Date(scheduleInput.value).toISOString();
-    }
-    const button = form.querySelector('button[type="submit"]');
-    if (button) {
-      button.disabled = true;
-      button.textContent = 'Working...';
-    }
-  });
-});
-</script>
+{% block subpage_content %}
+<div class="admin-dashboard admin-overview">
+  <header class="admin-overview-header mb-4">
+    <div class="admin-overview-header-copy">
+      <p class="admin-overview-kicker">Alumni administration</p>
+      <h1 class="admin-overview-title">Admin overview</h1>
+      <p class="admin-overview-subtitle">Everything that needs your attention, all in one place.</p>
+    </div>
+    <a class="btn btn-primary admin-overview-cta" href="{{ url_for('admin_campaigns_view') }}#campaignHeading">
+      <span class="admin-overview-cta-icon" aria-hidden="true">
+        <svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M8 3.25v9.5M3.25 8h9.5"/>
+        </svg>
+      </span>
+      New campaign
+    </a>
+  </header>
+
+  <section aria-labelledby="overviewSummaryHeading" class="mb-4">
+    <h2 id="overviewSummaryHeading" class="visually-hidden">Summary</h2>
+    <div class="row g-3 admin-summary-grid">
+      <div class="col-12 col-md-6 col-xl-3">
+        <a class="card admin-summary-card admin-summary-card--gold h-100" href="{{ url_for('admin_moderation_view') }}" aria-label="Pending submissions: {{ pending_count }}. View listing moderation.">
+          <div class="card-body">
+            <div class="admin-summary-top">
+              <span class="admin-summary-icon" aria-hidden="true">
+                <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+                  <rect x="4" y="4" width="16" height="16" rx="3"/>
+                  <path d="M8 12h8M12 8v8"/>
+                </svg>
+              </span>
+              <span class="admin-summary-label">Pending submissions</span>
+            </div>
+            <div class="admin-summary-value">{{ pending_count }}</div>
+            <p class="admin-summary-desc mb-0">Job and event submissions awaiting moderation</p>
+          </div>
+        </a>
+      </div>
+      <div class="col-12 col-md-6 col-xl-3">
+        <a class="card admin-summary-card admin-summary-card--blue h-100" href="{{ url_for('admin_revisions_view') }}" aria-label="Revision requests: {{ revision_count }}. View revision requests.">
+          <div class="card-body">
+            <div class="admin-summary-top">
+              <span class="admin-summary-icon" aria-hidden="true">
+                <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+                  <path d="M20 12a8 8 0 1 1-2.34-5.66"/>
+                  <path d="M20 5v5h-5"/>
+                </svg>
+              </span>
+              <span class="admin-summary-label">Revision requests</span>
+            </div>
+            <div class="admin-summary-value">{{ revision_count }}</div>
+            <p class="admin-summary-desc mb-0">Published listing changes awaiting review</p>
+          </div>
+        </a>
+      </div>
+      <div class="col-12 col-md-6 col-xl-3">
+        <a class="card admin-summary-card admin-summary-card--red h-100" href="{{ url_for('admin_deletions_view') }}" aria-label="Deletion requests: {{ deletion_count }}. View deletion requests.">
+          <div class="card-body">
+            <div class="admin-summary-top">
+              <span class="admin-summary-icon" aria-hidden="true">
+                <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+                  <path d="M4 7h16M9 7V5h6v2M8 7l1 12h6l1-12"/>
+                </svg>
+              </span>
+              <span class="admin-summary-label">Deletion requests</span>
+            </div>
+            <div class="admin-summary-value">{{ deletion_count }}</div>
+            <p class="admin-summary-desc mb-0">Listings authors asked to remove permanently</p>
+          </div>
+        </a>
+      </div>
+      <div class="col-12 col-md-6 col-xl-3">
+        <article class="card admin-summary-card admin-summary-card--green admin-summary-card--static h-100" aria-label="Published listings: {{ published_count }}. Currently live on the board.">
+          <div class="card-body">
+            <div class="admin-summary-top">
+              <span class="admin-summary-icon" aria-hidden="true">
+                <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+                  <circle cx="12" cy="12" r="8"/>
+                  <path d="m9 12 2 2 4-4"/>
+                </svg>
+              </span>
+              <span class="admin-summary-label">Published listings</span>
+            </div>
+            <div class="admin-summary-value">{{ published_count }}</div>
+            <p class="admin-summary-desc mb-0">Listings currently live on the job and event board</p>
+          </div>
+        </article>
+      </div>
+    </div>
+  </section>
+
+  <div class="row g-4 admin-overview-lower">
+    <section class="col-12 col-xl-8" aria-labelledby="needsAttentionHeading">
+      <div class="card admin-panel h-100">
+        <div class="card-body">
+          <div class="admin-panel-header">
+            <div>
+              <h2 id="needsAttentionHeading" class="admin-panel-title">Needs your attention</h2>
+              <p class="admin-panel-subtitle mb-0">Newest pending submissions waiting for moderation.</p>
+            </div>
+            <a class="admin-panel-link" href="{{ url_for('admin_moderation_view') }}">View all</a>
+          </div>
+
+          {% if pending_preview %}
+          <div class="admin-preview-table-wrap">
+            <table class="admin-preview-table">
+              <thead>
+                <tr>
+                  <th scope="col">Submission</th>
+                  <th scope="col">Submitted</th>
+                  <th scope="col">Status</th>
+                  <th scope="col"><span class="visually-hidden">Action</span></th>
+                </tr>
+              </thead>
+              <tbody>
+                {% for listing in pending_preview %}
+                <tr>
+                  <td data-label="Submission">
+                    <div class="admin-preview-title text-break">{{ listing.title | e }}</div>
+                    <div class="admin-preview-meta text-break">
+                      <span class="admin-preview-kind">{{ listing_kind_label(listing.kind) }}</span>
+                      <span aria-hidden="true">·</span>
+                      <span>{{ pending_preview_authors.get(listing.author_id, 'Unknown author') | e }}</span>
+                    </div>
+                  </td>
+                  <td data-label="Submitted">
+                    {% if listing.created_at %}
+                    <time class="admin-preview-date" datetime="{{ listing.created_at | e }}">{{ listing.created_at | e }}</time>
+                    {% else %}
+                    <span class="admin-preview-date">Date unavailable</span>
+                    {% endif %}
+                  </td>
+                  <td data-label="Status">
+                    <span class="admin-status-pill admin-status-pill--pending">
+                      <span class="admin-status-pill-icon" aria-hidden="true">●</span>
+                      Pending
+                    </span>
+                  </td>
+                  <td data-label="Action" class="admin-preview-action-cell">
+                    <a class="admin-review-link" href="{{ url_for('admin_moderation_view') }}#submission{{ listing.id }}">Review listing<span class="visually-hidden">: {{ listing.title | e }}</span></a>
+                  </td>
+                </tr>
+                {% endfor %}
+              </tbody>
+            </table>
+          </div>
+          {% else %}
+          <div class="admin-empty-panel" role="status">
+            <p class="admin-empty-panel-title mb-1">No submissions are waiting for review.</p>
+            <p class="admin-empty-panel-text mb-0">New job and event submissions will appear here when alumni submit them for moderation.</p>
+          </div>
+          {% endif %}
+        </div>
+      </div>
+    </section>
+
+    <section class="col-12 col-xl-4" aria-labelledby="campaignCardHeading">
+      <div class="card admin-panel admin-campaign-panel h-100">
+        <div class="card-body d-flex flex-column">
+          <p class="admin-overview-kicker">Campaigns</p>
+          <h2 id="campaignCardHeading" class="admin-panel-title">Keep alumni informed</h2>
+          <p class="admin-campaign-copy">Send updates to verified alumni through website notifications, with optional email delivery where enabled.</p>
+
+          <div class="admin-campaign-stats" aria-label="Campaign totals">
+            <div class="admin-campaign-stat">
+              <span class="admin-campaign-stat-value">{{ campaign_summary.total }}</span>
+              <span class="admin-campaign-stat-label">Total campaigns</span>
+            </div>
+            <div class="admin-campaign-stat">
+              <span class="admin-campaign-stat-value">{{ campaign_summary.draft }}</span>
+              <span class="admin-campaign-stat-label">Drafts</span>
+            </div>
+            <div class="admin-campaign-stat">
+              <span class="admin-campaign-stat-value">{{ campaign_summary.scheduled }}</span>
+              <span class="admin-campaign-stat-label">Scheduled</span>
+            </div>
+            <div class="admin-campaign-stat">
+              <span class="admin-campaign-stat-value">{{ campaign_summary.sent }}</span>
+              <span class="admin-campaign-stat-label">Sent</span>
+            </div>
+          </div>
+
+          <div class="admin-campaign-actions mt-auto">
+            <a class="btn btn-primary" href="{{ url_for('admin_campaigns_view') }}#campaignHeading">New campaign</a>
+            <a class="btn btn-outline-primary" href="{{ url_for('admin_campaigns_view') }}">Manage campaigns</a>
+          </div>
+        </div>
+      </div>
+    </section>
+  </div>
+</div>
 {% endblock %}

@@ -1,44 +1,176 @@
 {% extends "authenticated-base.html" %}
-{% block title %}Home · UWI Connect{% endblock %}
+{% from 'partials/qualification_fields.html' import faculty_select, department_select %}
+
+{% macro friendly_date(value) -%}
+  {%- if value and value|length >= 10 -%}
+    {%- set year = value[:4] -%}
+    {%- set month_number = value[5:7]|int -%}
+    {%- set day = value[8:10]|int -%}
+    {%- set months = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"] -%}
+    {{ day }} {{ months[month_number - 1] }} {{ year|e }}
+  {%- else -%}
+    {{ (value or '')|e }}
+  {%- endif -%}
+{%- endmacro %}
+
+{% macro friendly_time(value) -%}
+  {%- if value and value|length >= 5 -%}
+    {%- set hour = value[:2]|int -%}
+    {%- set minutes = value[3:5] -%}
+    {%- set suffix = 'a.m.' if hour < 12 else 'p.m.' -%}
+    {%- set display_hour = (hour % 12) or 12 -%}
+    {{ display_hour }}:{{ minutes|e }} {{ suffix }}
+  {%- else -%}
+    {{ (value or '')|e }}
+  {%- endif -%}
+{%- endmacro %}
+
+{% macro friendly_event_when(listing) -%}
+  {%- if listing.event_date and listing.event_time -%}
+    <time datetime="{{ (listing.event_date ~ 'T' ~ listing.event_time)|e }}">{{ friendly_date(listing.event_date) }} at {{ friendly_time(listing.event_time) }}</time>
+  {%- elif listing.event_date -%}
+    <time datetime="{{ listing.event_date|e }}">{{ friendly_date(listing.event_date) }}</time>
+  {%- elif listing.event_time -%}
+    <time datetime="{{ listing.event_time|e }}">{{ friendly_time(listing.event_time) }}</time>
+  {%- endif -%}
+{%- endmacro %}
+
+{% block title %}Browse boards · UWI Connect{% endblock %}
 
 {% block subpage_content %}
 <h1>Alumni boards</h1>
-<p>
-  Browse published boards and track campaign notifications through the UWI Connect API.
-  Seed listings and accounts are ready after <code>python manage.py init</code>.
-</p>
-<form action="{{ url_for('user_home_view') }}" method="get" class="row g-2 mb-4 align-items-center">
-  <div class="col-12 col-sm-6 col-lg-4">
-    <input class="form-control" type="search" name="q" value="{{ q }}" placeholder="Search titles and descriptions" aria-label="Search listings">
+<p>Discover published job opportunities and events shared by the UWI Connect community.</p>
+
+<form action="{{ url_for('user_home_view') }}" method="get" class="row g-2 mb-4 align-items-end">
+  <div class="col-12 col-md-6 col-xl-4">
+    <label class="form-label visually-hidden" for="boardSearch">Search listings</label>
+    <input class="form-control" type="search" id="boardSearch" name="q" value="{{ q|e }}" placeholder="Search titles and descriptions" aria-label="Search listings">
   </div>
-  <div class="col-6 col-sm-3 col-lg-2">
-    <select class="form-select" name="kind" aria-label="Listing type">
+  <div class="col-6 col-md-3 col-xl-2">
+    <label class="form-label visually-hidden" for="boardKind">Listing type</label>
+    <select class="form-select" id="boardKind" name="kind" aria-label="Listing type">
       <option value="">All types</option>
       <option value="job"{% if kind == "job" %} selected{% endif %}>Jobs</option>
       <option value="event"{% if kind == "event" %} selected{% endif %}>Events</option>
     </select>
   </div>
-  <div class="col-6 col-sm-3 col-lg-2">
-    <button class="btn btn-primary w-100" type="submit">Search</button>
+  <div class="col-6 col-md-3 col-xl-3">
+    <label class="visually-hidden" for="boardFaculty">Faculty</label>
+    {{ faculty_select('boardFaculty', 'boardDepartment', faculty|default(''), placeholder='All faculties') }}
+  </div>
+  <div class="col-12 col-md-6 col-xl-3">
+    <label class="visually-hidden" for="boardDepartment">Department</label>
+    {{ department_select('boardDepartment', faculty|default(''), department|default(''), placeholder='All departments') }}
+  </div>
+  <div class="col-12 col-md-auto d-flex gap-2">
+    <button class="btn btn-primary" type="submit">Search</button>
+    <a class="btn btn-outline-primary" href="{{ url_for('user_home_view') }}">Clear filters</a>
   </div>
 </form>
+
 <div class="row g-3 mb-4">
   {% for listing in listings %}
   <div class="col-12 col-md-6">
-    <div class="card h-100">
+    <article class="card h-100">
+      <div class="card-body d-flex flex-column">
+        <div class="d-flex align-items-center gap-2 mb-2">
+          <span class="badge {% if listing.kind == 'event' %}bg-info text-dark{% else %}bg-primary{% endif %}">{{ listing.kind|title|e }}</span>
+          {% if listing.faculty %}
+          <span class="small text-body-secondary text-truncate">{{ listing.faculty|e }}</span>
+          {% endif %}
+        </div>
+        <h2 class="h5 board-card-title mb-2">{{ listing.title|e }}</h2>
+        <p class="card-text board-card-preview mb-3">{{ listing.body|e }}</p>
+        <div class="board-card-footer mt-auto d-flex flex-wrap align-items-center justify-content-between gap-2">
+          <small class="text-body-secondary">
+            {% if listing.created_at %}Posted <time datetime="{{ listing.created_at|e }}">{{ friendly_date(listing.created_at) }}</time>{% endif %}
+          </small>
+          <button type="button" class="btn btn-sm btn-outline-primary" data-board-details="board-details-{{ loop.index }}"
+                  aria-label="View details for {{ listing.title|e }}" aria-haspopup="dialog">View details</button>
+        </div>
+      </div>
+    </article>
+    <dialog id="board-details-{{ loop.index }}" class="submission-details border-0 rounded-3 shadow p-4"
+            aria-labelledby="board-details-title-{{ loop.index }}">
+      <h2 id="board-details-title-{{ loop.index }}" class="h5">{{ listing.title|e }}</h2>
+      <div class="submission-description-text mb-3">{{ listing.body|e|urlize }}</div>
+      <ul class="list-unstyled small mb-3">
+          {% if listing.category %}
+          <li class="mb-1"><span class="text-body-secondary">Category:</span> {{ listing.category|e }}</li>
+          {% endif %}
+          {% if listing.location %}
+          <li class="mb-1"><span class="text-body-secondary">Location:</span> {{ listing.location|e }}</li>
+          {% endif %}
+          {% if listing.kind == 'job' %}
+            {% if listing.company_name %}
+            <li class="mb-1"><span class="text-body-secondary">Organisation:</span> {{ listing.company_name|e }}</li>
+            {% endif %}
+            {% if listing.faculty %}
+            <li class="mb-1"><span class="text-body-secondary">Faculty:</span> {{ listing.faculty|e }}</li>
+            {% endif %}
+            {% if listing.department %}
+            <li class="mb-1"><span class="text-body-secondary">Department:</span> {{ listing.department|e }}</li>
+            {% endif %}
+            {% if listing.application_deadline %}
+            <li class="mb-1"><span class="text-body-secondary">Apply by:</span> <time datetime="{{ listing.application_deadline|e }}">{{ friendly_date(listing.application_deadline) }}</time></li>
+            {% endif %}
+            {% if listing.application_instructions %}
+            <li class="text-break"><span class="text-body-secondary">How to apply:</span> {{ listing.application_instructions|e|urlize }}</li>
+            {% endif %}
+          {% else %}
+            {% if listing.event_date or listing.event_time %}
+            <li class="mb-1"><span class="text-body-secondary">When:</span> {{ friendly_event_when(listing) }}</li>
+            {% endif %}
+            {% if listing.registration_information %}
+            <li class="text-break"><span class="text-body-secondary">Registration:</span> {{ listing.registration_information|e|urlize }}</li>
+            {% endif %}
+          {% endif %}
+      </ul>
+      <form method="dialog" class="text-end">
+        <button type="submit" class="btn btn-primary" autofocus>Close</button>
+      </form>
+    </dialog>
+  </div>
+  {% else %}
+  <div class="col-12">
+    <div class="card" role="status">
       <div class="card-body">
-        <h2 class="card-title h5">{{ listing.title }}</h2>
-        <p class="card-subtitle mb-2 text-body-secondary">{{ listing.kind|title }}</p>
-        <p class="card-text">{{ listing.body }}</p>
+        <h2 class="h6">No listings found</h2>
+        <p class="text-body-secondary mb-0">Try another search term or choose a different listing type.</p>
       </div>
     </div>
   </div>
-  {% else %}
-  <p>No listings found</p>
   {% endfor %}
 </div>
-<div class="app-actions">
-  <a class="secondary" href="/api/boards">Browse boards</a>
-  <a class="secondary" href="{{ url_for('user_dashboard_view') }}">My submissions</a>
-</div>
+
+{% if page_count|default(1) > 1 %}
+<nav class="d-flex align-items-center justify-content-center gap-3 mb-4" aria-label="Listing pages">
+  {% if page > 1 %}<a class="btn btn-outline-primary" href="{{ previous_url|e }}">Previous</a>{% endif %}
+  <span>Page {{ page }} of {{ page_count }}</span>
+  {% if page < page_count %}<a class="btn btn-outline-primary" href="{{ next_url|e }}">Next</a>{% endif %}
+</nav>
+{% endif %}
+
+{% endblock %}
+
+{% block subpage_scripts %}
+<script>
+document.querySelectorAll('[data-board-details]').forEach(function (button) {
+  const dialog = document.getElementById(button.dataset.boardDetails);
+  const card = button.closest('article');
+  const title = card.querySelector('.board-card-title');
+  const preview = card.querySelector('.board-card-preview');
+  button.addEventListener('click', function () { dialog.showModal(); });
+  if (!dialog.querySelector('li')) {
+    function updateButton() {
+      button.hidden = title.scrollHeight <= title.clientHeight &&
+        preview.scrollHeight <= preview.clientHeight;
+    }
+    const observer = new ResizeObserver(updateButton);
+    observer.observe(card);
+    document.fonts.ready.then(updateButton);
+    updateButton();
+  }
+});
+</script>
 {% endblock %}
