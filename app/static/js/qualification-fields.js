@@ -11,7 +11,7 @@ function setQualificationSelection(faculty, savedFaculty, savedDepartment) {
   }
   faculty.value = savedFaculty;
   if (allFaculties) savedDepartment = '';
-  department.replaceChildren(new Option('Select a department', ''));
+  department.replaceChildren(department.options[0]);
   const departments = Object.hasOwn(options, savedFaculty) ? options[savedFaculty] : [];
   departments.forEach(name => department.add(new Option(name, name)));
   if (savedDepartment && !departments.includes(savedDepartment)) {

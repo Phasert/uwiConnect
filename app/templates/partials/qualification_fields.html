@@ -1,9 +1,9 @@
-{% macro faculty_select(id, department_id, faculty='', error=false, described_by='', allow_all=false) %}
+{% macro faculty_select(id, department_id, faculty='', error=false, described_by='', allow_all=false, placeholder='Select a faculty') %}
   {% set options = qualification_options() if qualification_options is defined else {} %}
   <select class="form-select{% if error %} is-invalid{% endif %}" id="{{ id }}" name="faculty"
           data-department-select="{{ department_id }}" data-qualification-options="{{ options|tojson|forceescape }}"
           {% if described_by %}aria-describedby="{{ described_by }}"{% endif %}{% if error %} aria-invalid="true"{% endif %}>
-    <option value="">Select a faculty</option>
+    <option value="">{{ placeholder|e }}</option>
     {% if allow_all %}
     <option value="All faculties"{% if faculty == 'All faculties' %} selected{% endif %}>All faculties</option>
     {% endif %}
@@ -16,11 +16,11 @@
   </select>
 {% endmacro %}
 
-{% macro department_select(id, faculty='', department='', error=false, described_by='') %}
+{% macro department_select(id, faculty='', department='', error=false, described_by='', placeholder='Select a department') %}
   <select class="form-select{% if error %} is-invalid{% endif %}" id="{{ id }}" name="department"
           {% if not faculty or faculty == 'All faculties' %}disabled{% endif %}
           {% if described_by %}aria-describedby="{{ described_by }}"{% endif %}{% if error %} aria-invalid="true"{% endif %}>
-    <option value="">Select a department</option>
+    <option value="">{{ placeholder|e }}</option>
     {% if department %}
     <option value="{{ department|e }}" selected>{{ department|e }}</option>
     {% endif %}

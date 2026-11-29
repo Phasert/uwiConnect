@@ -36,15 +36,35 @@ async def user_home_view(
     user: AlumniDep,
     q: str | None = None,
     kind: str | None = None,
+    faculty: str = "",
+    department: str = "",
+    page: int = 1,
 ):
+    department = department if faculty else ""
+    listings = boards.browse_published(
+        kind=kind, q=q, faculty=faculty, department=department
+    )
+    page_size = 8
+    page_count = max(1, (len(listings) + page_size - 1) // page_size)
+    page = min(max(1, page), page_count)
+    start = (page - 1) * page_size
+    board_url = request.url_for("user_home_view").include_query_params(
+        q=q or "", kind=kind or "", faculty=faculty, department=department
+    )
     return templates.TemplateResponse(
         request=request,
         name="app.html",
         context={
             "user": user,
-            "listings": boards.browse_published(kind=kind, q=q),
+            "listings": listings[start : start + page_size],
             "q": q or "",
             "kind": kind or "",
+            "faculty": faculty,
+            "department": department,
+            "page": page,
+            "page_count": page_count,
+            "previous_url": board_url.include_query_params(page=page - 1),
+            "next_url": board_url.include_query_params(page=page + 1),
         },
     )
 
