@@ -1,6 +1,14 @@
 {% extends "authenticated-base.html" %}
 {% from 'partials/qualification_fields.html' import faculty_select, department_select %}
 
+{% block body_class %}boards-page{% endblock %}
+
+{% block title %}Browse boards · UWI Connect{% endblock %}
+
+{% block external_css %}
+<link href="{{ url_for('static', path='css/boards.css') }}?v=2" rel="stylesheet">
+{% endblock %}
+
 {% macro friendly_date(value) -%}
   {%- if value and value|length >= 10 -%}
     {%- set year = value[:4] -%}
@@ -35,142 +43,206 @@
   {%- endif -%}
 {%- endmacro %}
 
-{% block title %}Browse boards · UWI Connect{% endblock %}
-
 {% block subpage_content %}
-<h1>Alumni boards</h1>
-<p>Discover published job opportunities and events shared by the UWI Connect community.</p>
+{% set cards = listings|default([]) %}
+{% set visible_total = total_results|default(cards|length) %}
+{% set visible_all = all_count|default(visible_total) %}
+{% set visible_jobs = job_count|default(cards|selectattr('kind', 'equalto', 'job')|list|length) %}
+{% set visible_events = event_count|default(cards|selectattr('kind', 'equalto', 'event')|list|length) %}
+<header class="board-page-header">
+  <div class="board-container board-header-inner">
+    <p class="board-eyebrow">Opportunities for graduates</p>
+    <h1>Alumni Boards</h1>
+    <p class="board-header-text">Discover job opportunities and events within the UWI alumni community.</p>
+  </div>
+</header>
 
-<form action="{{ url_for('user_home_view') }}" method="get" class="row g-2 mb-4 align-items-end">
-  <div class="col-12 col-md-6 col-xl-4">
-    <label class="form-label visually-hidden" for="boardSearch">Search listings</label>
-    <input class="form-control" type="search" id="boardSearch" name="q" value="{{ q|e }}" placeholder="Search titles and descriptions" aria-label="Search listings">
-  </div>
-  <div class="col-6 col-md-3 col-xl-2">
-    <label class="form-label visually-hidden" for="boardKind">Listing type</label>
-    <select class="form-select" id="boardKind" name="kind" aria-label="Listing type">
-      <option value="">All types</option>
-      <option value="job"{% if kind == "job" %} selected{% endif %}>Jobs</option>
-      <option value="event"{% if kind == "event" %} selected{% endif %}>Events</option>
-    </select>
-  </div>
-  <div class="col-6 col-md-3 col-xl-3">
-    <label class="visually-hidden" for="boardFaculty">Faculty</label>
-    {{ faculty_select('boardFaculty', 'boardDepartment', faculty|default(''), placeholder='All faculties') }}
-  </div>
-  <div class="col-12 col-md-6 col-xl-3">
-    <label class="visually-hidden" for="boardDepartment">Department</label>
-    {{ department_select('boardDepartment', faculty|default(''), department|default(''), placeholder='All departments') }}
-  </div>
-  <div class="col-12 col-md-auto d-flex gap-2">
-    <button class="btn btn-primary" type="submit">Search</button>
-    <a class="btn btn-outline-primary" href="{{ url_for('user_home_view') }}">Clear filters</a>
-  </div>
-</form>
+<div class="board-container board-content">
+  <form class="board-filters" action="{{ url_for('user_home_view') }}" method="get">
+    <div class="board-filter board-filter-search">
+      <label class="visually-hidden" for="boardSearch">Search listings</label>
+      <span class="board-filter-icon" aria-hidden="true">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
+          <circle cx="10.5" cy="10.5" r="6.5"></circle>
+          <path d="m15.5 15.5 4.5 4.5"></path>
+        </svg>
+      </span>
+      <input class="board-control" type="search" id="boardSearch" name="q" value="{{ q|e }}" placeholder="Search jobs, events, or keywords..." aria-label="Search listings">
+    </div>
 
-<div class="row g-3 mb-4">
-  {% for listing in listings %}
-  <div class="col-12 col-md-6">
+    <div class="board-filter board-filter-type">
+      <label class="visually-hidden" for="boardKind">Listing type</label>
+      <select class="board-control" id="boardKind" name="kind" aria-label="Listing type">
+        <option value="">All types</option>
+        <option value="job"{% if kind == "job" %} selected{% endif %}>Jobs</option>
+        <option value="event"{% if kind == "event" %} selected{% endif %}>Events</option>
+      </select>
+    </div>
+
+    <div class="board-filter board-filter-faculty">
+      <label class="visually-hidden" for="boardFaculty">Faculty</label>
+      {{ faculty_select('boardFaculty', 'boardDepartment', faculty|default(''), placeholder='All faculties') }}
+    </div>
+
+    <div class="board-filter board-filter-department">
+      <label class="visually-hidden" for="boardDepartment">Department</label>
+      {{ department_select('boardDepartment', faculty|default(''), department|default(''), placeholder='All departments') }}
+    </div>
+
+    <div class="board-filter-actions">
+      <a class="board-clear" href="{{ url_for('user_home_view') }}">Clear filters</a>
+      <button class="board-search-button" type="submit">Search</button>
+    </div>
+  </form>
+
+  <nav class="board-tabs" aria-label="Listing types">
+    <div class="board-tab-list">
+      <a class="board-tab{% if not kind %} is-active{% endif %}" href="{{ all_url|default('')|e }}"
+         {% if not kind %}aria-current="page"{% endif %}>
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <rect x="3" y="3" width="7" height="7" rx="1.5"></rect>
+          <rect x="14" y="3" width="7" height="7" rx="1.5"></rect>
+          <rect x="3" y="14" width="7" height="7" rx="1.5"></rect>
+          <rect x="14" y="14" width="7" height="7" rx="1.5"></rect>
+        </svg>
+        All <span class="board-tab-count">({{ visible_all }})</span>
+      </a>
+      <a class="board-tab{% if kind == 'job' %} is-active{% endif %}" href="{{ jobs_url|default('')|e }}"
+         {% if kind == 'job' %}aria-current="page"{% endif %}>
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <rect x="3" y="7" width="18" height="14" rx="2"></rect>
+          <path d="M9 7V5a2 2 0 0 1 2-2h2a2 2 0 0 1 2 2v2M3 12h18"></path>
+        </svg>
+        Jobs <span class="board-tab-count">({{ visible_jobs }})</span>
+      </a>
+      <a class="board-tab{% if kind == 'event' %} is-active{% endif %}" href="{{ events_url|default('')|e }}"
+         {% if kind == 'event' %}aria-current="page"{% endif %}>
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <rect x="3" y="5" width="18" height="16" rx="2"></rect>
+          <path d="M8 3v4M16 3v4M3 10h18"></path>
+        </svg>
+        Events <span class="board-tab-count">({{ visible_events }})</span>
+      </a>
+    </div>
+    <p class="board-results-count">{{ visible_total }} result{% if visible_total != 1 %}s{% endif %}</p>
+  </nav>
+
+  <div class="board-grid">
+    {% for listing in listings %}
     <article class="card h-100">
-      <div class="card-body d-flex flex-column">
-        <div class="d-flex align-items-center gap-2 mb-2">
-          <span class="badge {% if listing.kind == 'event' %}bg-info text-dark{% else %}bg-primary{% endif %}">{{ listing.kind|title|e }}</span>
-          {% if listing.faculty %}
-          <span class="small text-body-secondary text-truncate">{{ listing.faculty|e }}</span>
+      <div class="board-card-layout">
+        <div class="board-card-media">
+          {% if listing.kind == 'event' %}
+          <img src="{{ url_for('static', path='images/default-event.svg') }}" width="120" height="120" alt="" aria-hidden="true">
+          {% else %}
+          <img src="{{ url_for('static', path='images/default-job.svg') }}" width="120" height="120" alt="" aria-hidden="true">
           {% endif %}
         </div>
-        <h2 class="h5 board-card-title mb-2">{{ listing.title|e }}</h2>
-        <p class="card-text board-card-preview mb-3">{{ listing.body|e }}</p>
-        <div class="board-card-footer mt-auto d-flex flex-wrap align-items-center justify-content-between gap-2">
-          <small class="text-body-secondary">
-            {% if listing.created_at %}Posted <time datetime="{{ listing.created_at|e }}">{{ friendly_date(listing.created_at) }}</time>{% endif %}
-          </small>
-          <button type="button" class="btn btn-sm btn-outline-primary" data-board-details="board-details-{{ loop.index }}"
-                  aria-label="View details for {{ listing.title|e }}" aria-haspopup="dialog">View details</button>
+        <div class="board-card-info">
+          <div class="board-card-meta">
+            <span class="board-kind-badge badge board-kind-badge--{{ listing.kind|e }}">{{ listing.kind|title|e }}</span>
+            {% set category = listing.category if listing.kind == 'event' else (listing.faculty or listing.department) %}
+            {% if category %}
+            <span class="board-card-category" title="{{ category|e }}">{{ category|e }}</span>
+            {% endif %}
+          </div>
+          <h2 class="board-card-title">{{ listing.title|e }}</h2>
+          <p class="board-card-preview">{{ listing.body|e }}</p>
+          <div class="board-card-footer">
+            {% if listing.created_at %}
+            <span class="board-posted">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <rect x="3" y="5" width="18" height="16" rx="2"></rect>
+                <path d="M8 3v4M16 3v4M3 10h18"></path>
+              </svg>
+              Posted <time datetime="{{ listing.created_at|e }}">{{ friendly_date(listing.created_at) }}</time>
+            </span>
+            {% else %}
+            <span></span>
+            {% endif %}
+            <button type="button" class="board-details-button" data-board-details="board-details-{{ loop.index }}"
+                    aria-label="View details for {{ listing.title|e }}" aria-haspopup="dialog">View details</button>
+          </div>
         </div>
       </div>
     </article>
-    <dialog id="board-details-{{ loop.index }}" class="submission-details border-0 rounded-3 shadow p-4"
+
+    <dialog id="board-details-{{ loop.index }}" class="submission-details board-detail-dialog"
             aria-labelledby="board-details-title-{{ loop.index }}">
-      <h2 id="board-details-title-{{ loop.index }}" class="h5">{{ listing.title|e }}</h2>
+      <h2 id="board-details-title-{{ loop.index }}">{{ listing.title|e }}</h2>
       <div class="submission-description-text mb-3">{{ listing.body|e|urlize }}</div>
       <ul class="list-unstyled small mb-3">
-          {% if listing.category %}
-          <li class="mb-1"><span class="text-body-secondary">Category:</span> {{ listing.category|e }}</li>
+        {% if listing.category %}
+        <li class="mb-1"><span class="text-body-secondary">Category:</span> {{ listing.category|e }}</li>
+        {% endif %}
+        {% if listing.location %}
+        <li class="mb-1"><span class="text-body-secondary">Location:</span> {{ listing.location|e }}</li>
+        {% endif %}
+        {% if listing.kind == 'job' %}
+          {% if listing.company_name %}
+          <li class="mb-1"><span class="text-body-secondary">Organisation:</span> {{ listing.company_name|e }}</li>
           {% endif %}
-          {% if listing.location %}
-          <li class="mb-1"><span class="text-body-secondary">Location:</span> {{ listing.location|e }}</li>
+          {% if listing.faculty %}
+          <li class="mb-1"><span class="text-body-secondary">Faculty:</span> {{ listing.faculty|e }}</li>
           {% endif %}
-          {% if listing.kind == 'job' %}
-            {% if listing.company_name %}
-            <li class="mb-1"><span class="text-body-secondary">Organisation:</span> {{ listing.company_name|e }}</li>
-            {% endif %}
-            {% if listing.faculty %}
-            <li class="mb-1"><span class="text-body-secondary">Faculty:</span> {{ listing.faculty|e }}</li>
-            {% endif %}
-            {% if listing.department %}
-            <li class="mb-1"><span class="text-body-secondary">Department:</span> {{ listing.department|e }}</li>
-            {% endif %}
-            {% if listing.application_deadline %}
-            <li class="mb-1"><span class="text-body-secondary">Apply by:</span> <time datetime="{{ listing.application_deadline|e }}">{{ friendly_date(listing.application_deadline) }}</time></li>
-            {% endif %}
-            {% if listing.application_instructions %}
-            <li class="text-break"><span class="text-body-secondary">How to apply:</span> {{ listing.application_instructions|e|urlize }}</li>
-            {% endif %}
-          {% else %}
-            {% if listing.event_date or listing.event_time %}
-            <li class="mb-1"><span class="text-body-secondary">When:</span> {{ friendly_event_when(listing) }}</li>
-            {% endif %}
-            {% if listing.registration_information %}
-            <li class="text-break"><span class="text-body-secondary">Registration:</span> {{ listing.registration_information|e|urlize }}</li>
-            {% endif %}
+          {% if listing.department %}
+          <li class="mb-1"><span class="text-body-secondary">Department:</span> {{ listing.department|e }}</li>
           {% endif %}
+          {% if listing.application_deadline %}
+          <li class="mb-1"><span class="text-body-secondary">Apply by:</span> <time datetime="{{ listing.application_deadline|e }}">{{ friendly_date(listing.application_deadline) }}</time></li>
+          {% endif %}
+          {% if listing.application_instructions %}
+          <li class="text-break"><span class="text-body-secondary">How to apply:</span> {{ listing.application_instructions|e|urlize }}</li>
+          {% endif %}
+        {% else %}
+          {% if listing.event_date or listing.event_time %}
+          <li class="mb-1"><span class="text-body-secondary">When:</span> {{ friendly_event_when(listing) }}</li>
+          {% endif %}
+          {% if listing.registration_information %}
+          <li class="text-break"><span class="text-body-secondary">Registration:</span> {{ listing.registration_information|e|urlize }}</li>
+          {% endif %}
+        {% endif %}
       </ul>
       <form method="dialog" class="text-end">
-        <button type="submit" class="btn btn-primary" autofocus>Close</button>
+        <button type="submit" class="board-detail-close" autofocus>Close</button>
       </form>
     </dialog>
-  </div>
-  {% else %}
-  <div class="col-12">
-    <div class="card" role="status">
-      <div class="card-body">
-        <h2 class="h6">No listings found</h2>
-        <p class="text-body-secondary mb-0">Try another search term or choose a different listing type.</p>
-      </div>
+    {% else %}
+    <div class="board-empty" role="status">
+      <h2>No listings found</h2>
+      <p>Try another search term or choose a different listing type.</p>
     </div>
+    {% endfor %}
   </div>
-  {% endfor %}
+
+  {% set current_page = page|default(1) %}
+  {% set total_pages = page_count|default(1) %}
+  {% if total_pages > 1 %}
+  <nav class="board-pagination" aria-label="Listing pages">
+    {% if current_page > 1 %}<a class="board-page-nav board-page-prev" href="{{ previous_url|default('')|e }}">Previous</a>{% endif %}
+    <div class="board-page-list">
+      {% for page_url in page_urls|default([]) %}
+        {% set number = loop.index %}
+        {% if number == current_page %}
+        <span class="board-page is-active" aria-current="page">{{ number }}</span>
+        {% else %}
+        <a class="board-page" href="{{ page_url|e }}">{{ number }}</a>
+        {% endif %}
+      {% endfor %}
+    </div>
+    <span class="board-page-summary">Page {{ current_page }} of {{ total_pages }}</span>
+    {% if current_page < total_pages %}<a class="board-page-nav board-page-next" href="{{ next_url|default('')|e }}">Next</a>{% endif %}
+  </nav>
+  {% endif %}
 </div>
-
-{% if page_count|default(1) > 1 %}
-<nav class="d-flex align-items-center justify-content-center gap-3 mb-4" aria-label="Listing pages">
-  {% if page > 1 %}<a class="btn btn-outline-primary" href="{{ previous_url|e }}">Previous</a>{% endif %}
-  <span>Page {{ page }} of {{ page_count }}</span>
-  {% if page < page_count %}<a class="btn btn-outline-primary" href="{{ next_url|e }}">Next</a>{% endif %}
-</nav>
-{% endif %}
-
 {% endblock %}
 
 {% block subpage_scripts %}
 <script>
 document.querySelectorAll('[data-board-details]').forEach(function (button) {
   const dialog = document.getElementById(button.dataset.boardDetails);
-  const card = button.closest('article');
-  const title = card.querySelector('.board-card-title');
-  const preview = card.querySelector('.board-card-preview');
+  if (!dialog) return;
   button.addEventListener('click', function () { dialog.showModal(); });
-  if (!dialog.querySelector('li')) {
-    function updateButton() {
-      button.hidden = title.scrollHeight <= title.clientHeight &&
-        preview.scrollHeight <= preview.clientHeight;
-    }
-    const observer = new ResizeObserver(updateButton);
-    observer.observe(card);
-    document.fonts.ready.then(updateButton);
-    updateButton();
-  }
 });
 </script>
 {% endblock %}

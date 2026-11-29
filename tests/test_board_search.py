@@ -319,6 +319,7 @@ def test_board_filters_before_pagination_and_clear_restores_all_listings():
             ("job", "Engineering", "Chemical Engineering", "Placement chemical"),
             ("job", "Social Sciences", "Economics", "Placement economics"),
             ("job", "Engineering", "Civil & Environmental Engineering", "Unrelated role"),
+            ("job", "Engineering", "Civil & Environmental Engineering", "Placement extra role"),
         ):
             session.add(Listing(
                 author_id=author["id"], kind=kind, status="published", title=title,
@@ -334,7 +335,7 @@ def test_board_filters_before_pagination_and_clear_restores_all_listings():
 
     first = client.get("/app", params=filters)
     assert first.status_code == 200
-    assert first.text.count('<article class="card h-100">') == 8
+    assert first.text.count('<article class="card h-100">') == 9
     assert "Page 1 of 2" in first.text
     assert "Placement match 8" in first.text
     assert "Placement match 0" not in first.text
