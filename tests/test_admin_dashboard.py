@@ -558,7 +558,8 @@ def test_each_subpage_renders_only_relevant_management_content(
     assert "data-schedule-form" not in admin_client.get("/admin/revisions").text
     assert 'name="subject"' not in campaigns_html
     assert 'id="campaignForm"' not in campaigns_html
-    assert "Back to admin overview" in campaigns_html
+    assert "← Back to admin dashboard" in campaigns_html
+    assert "Back to admin overview" not in campaigns_html
 
     creation_html = admin_client.get("/admin/campaigns/new").text
     assert "campaign-card" not in creation_html
@@ -831,6 +832,11 @@ def test_new_campaign_page_has_form_without_existing_campaigns(admin_client):
     assert 'name="subject"' in page.text
     assert 'name="body"' in page.text
     assert 'name="audience_type"' in page.text
+    assert '<div class="col-12 col-md-6" id="campaignFacultyGroup">' in page.text
+    assert '<div class="col-12 col-md-6" id="campaignDepartmentGroup">' in page.text
+    assert '<select class="form-select" id="campaignFaculty" name="faculty">' in page.text
+    assert '<select class="form-select" id="campaignDepartment" name="department">' in page.text
+    assert "clearInactiveAudienceValues" in page.text
     assert "Create draft" in page.text
     assert 'href="http://testserver/admin/campaigns"' in page.text
     assert "Back to admin overview" in page.text
@@ -851,7 +857,8 @@ def test_manage_campaigns_page_has_cards_without_creation_form(admin_client):
     assert "Card body" in page.text
     assert "View full message" in page.text
     assert 'href="http://testserver/admin/campaigns/new"' in page.text
-    assert "Back to admin overview" in page.text
+    assert "← Back to admin dashboard" in page.text
+    assert "Back to admin overview" not in page.text
     assert 'name="subject"' not in page.text
     assert 'id="campaignForm"' not in page.text
 

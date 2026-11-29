@@ -30,7 +30,7 @@
     <div class="alert alert-danger" role="alert">{{ form_error | e }}</div>
     {% endif %}
 
-    <form method="post" action="{{ url_for('admin_create_campaign') }}" data-admin-action class="row g-3">
+    <form id="campaignCreateForm" method="post" action="{{ url_for('admin_create_campaign') }}" data-admin-action class="row g-3">
       <input type="hidden" name="csrf_token" value="{{ get_csrf_token(request)|e }}">
       <div class="col-12 col-md-6">
         <label class="form-label" for="campaignSubject">Campaign title</label>
@@ -87,19 +87,33 @@
 <script>
 (function () {
   const audience = document.getElementById('campaignAudience');
+  const form = document.getElementById('campaignCreateForm');
   const fields = {
     faculty: document.getElementById('campaignFaculty'),
     department: document.getElementById('campaignDepartment')
   };
-  function syncAudience() {
+
+  function clearInactiveAudienceValues() {
     Object.keys(fields).forEach(function (kind) {
-      const active = audience.value === kind;
-      document.getElementById(kind === 'faculty' ? 'campaignFacultyGroup' : 'campaignDepartmentGroup').classList.toggle('d-none', !active);
-      fields[kind].disabled = !active;
-      fields[kind].required = active;
+      if (audience.value !== kind) {
+        fields[kind].value = '';
+      }
     });
   }
-  audience.addEventListener('change', syncAudience);
+
+  function syncAudience() {
+    Object.keys(fields).forEach(function (kind) {
+      fields[kind].required = audience.value === kind;
+    });
+  }
+
+  if (form) {
+    form.addEventListener('submit', clearInactiveAudienceValues);
+  }
+  audience.addEventListener('change', function () {
+    clearInactiveAudienceValues();
+    syncAudience();
+  });
   syncAudience();
 })();
 </script>
