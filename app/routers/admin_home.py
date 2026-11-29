@@ -175,9 +175,6 @@ CAMPAIGN_FORM_DEFAULTS = {
     "audience_type": "all",
     "faculty": "",
     "department": "",
-    "campaign_action": "draft",
-    "scheduled_at": "",
-    "schedule_at_local": "",
 }
 
 
@@ -186,6 +183,7 @@ def _campaign_form_context(
 ) -> dict:
     return {
         "audience_options": campaigns.audience_options(),
+        "department_options_by_faculty": campaigns.audience_options_by_faculty(),
         "form_values": {**CAMPAIGN_FORM_DEFAULTS, **(form_values or {})},
         "form_error": form_error,
     }
@@ -524,21 +522,14 @@ async def admin_create_campaign(
     audience_type: str = Form(default="all"),
     faculty: str = Form(default=""),
     department: str = Form(default=""),
-    campaign_action: str = Form(default="draft"),
-    scheduled_at: str = Form(default=""),
-    schedule_at_local: str = Form(default=""),
 ):
     filters = _campaign_filter_state(request)
-    action = campaign_action if campaign_action in {"draft", "send", "schedule"} else "draft"
     form_values = {
         "subject": subject,
         "body": body,
         "audience_type": audience_type,
         "faculty": faculty,
         "department": department,
-        "campaign_action": action,
-        "scheduled_at": scheduled_at,
-        "schedule_at_local": schedule_at_local,
     }
 
     if not subject.strip() or not body.strip():
@@ -552,18 +543,21 @@ async def admin_create_campaign(
             status_code=status.HTTP_400_BAD_REQUEST,
         )
 
-    if (
-        (audience_type == "all" and (faculty.strip() or department.strip()))
-        or (audience_type == "faculty" and department.strip())
-        or (audience_type == "department" and faculty.strip())
+    audience_error = None
+    if (audience_type == "all" and (faculty.strip() or department.strip())) or (
+        audience_type == "faculty" and department.strip()
     ):
+        audience_error = "Choose only the values needed for the selected audience."
+    elif audience_type == "department" and not campaigns.department_belongs_to_faculty(
+        faculty, department
+    ):
+        audience_error = "Choose a department for the selected faculty."
+    if audience_error:
         return _render(
             request,
             user,
             "admin/campaign-new.html",
-            _campaign_form_context(
-                form_values, "Choose only the value for the selected audience."
-            ),
+            _campaign_form_context(form_values, audience_error),
             status_code=status.HTTP_400_BAD_REQUEST,
         )
 
@@ -589,38 +583,7 @@ async def admin_create_campaign(
 
     campaign = result["campaign"]
     campaign_label = f'{campaign["subject"]} (campaign #{campaign["id"]})'
-    if action == "send":
-        sent = campaigns.send_campaign(user.id, campaign["id"])
-        if sent.get("ok"):
-            flash(
-                request,
-                f"Campaign sent: {campaign_label}. Eligible alumni receive website notifications; enabled email delivery is best-effort and does not confirm inbox receipt.",
-                "success",
-            )
-        else:
-            flash(
-                request,
-                sent.get("error", "The campaign could not be sent."),
-                "danger",
-            )
-    elif action == "schedule":
-        scheduled = campaigns.schedule_campaign(
-            user.id, campaign["id"], scheduled_at=scheduled_at
-        )
-        if scheduled.get("ok"):
-            flash(
-                request,
-                f'Campaign scheduled for {scheduled["campaign"]["scheduled_at"]} (UTC): {campaign_label}.',
-                "success",
-            )
-        else:
-            error = scheduled.get("error", "The campaign could not be scheduled.")
-            if error == "scheduled_at is required":
-                error = "Choose a date and time for the campaign."
-            flash(request, error, "danger")
-    else:
-        flash(request, f"Campaign draft created: {campaign_label}.", "success")
-
+    flash(request, f"Campaign draft created: {campaign_label}.", "success")
     return _campaign_redirect(request, filters, campaign["id"])
 
 

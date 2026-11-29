@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% from "partials/flash_messages.html" import flash_messages with context %}
 {% block title %}Server config · UWI Connect{% endblock %}
 
 {% macro csrf_field() -%}
@@ -91,9 +92,7 @@
             </div>
             <button class="btn btn-primary w-100" type="submit">Unlock</button>
         </form>
-        {% for message in get_flashed_messages(request) %}
-        <div class="alert alert-{{ message.type }} mt-3 mb-0" role="alert">{{ message.message }}</div>
-        {% endfor %}
+        {{ flash_messages(false, "mt-3 mb-0") }}
     </div>
 
 {% else %}
@@ -108,9 +107,7 @@
         </form>
     </div>
 
-    {% for message in get_flashed_messages(request) %}
-    <div class="alert alert-{{ message.type }}" role="alert">{{ message.message }}</div>
-    {% endfor %}
+    {{ flash_messages() }}
 
     <div class="cfg-card">
         <h2>Status</h2>

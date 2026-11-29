@@ -6,8 +6,9 @@ from fastapi.testclient import TestClient
 from app.main import app
 from app.seed import seed
 from app.services import board_auth, boards, campaigns
+from app.services.observer import notification_publisher
 from app.services.website_notifications import register_website_observer
-from tests.campaign_test_helpers import add_user, isolate_publisher
+from tests.campaign_test_helpers import RecordingObserver, add_user, isolate_publisher
 from tests.csrf_test_helpers import csrf_token_from_html
 
 ADMIN_EMAIL = "admin@uwi.edu"
@@ -415,6 +416,14 @@ def test_overview_pending_preview_limit_order_and_review_links(admin_client, mon
     assert "Listing 1" not in html
     assert html.index("Listing 7") < html.index("Listing 6") < html.index("Listing 3")
 
+    attention = html.split('id="needsAttentionHeading"', 1)[1].split("</section>", 1)[0]
+    assert "View all" not in attention
+    assert "admin-panel-link" not in attention
+    assert "Review listing" in attention
+    assert "Needs your attention" in attention
+    assert 'href="http://testserver/admin/moderation"' in html
+    assert "View listing moderation" in html
+
 
 def test_overview_review_target_is_discoverable_on_moderation(admin_client, monkeypatch):
     listing = _sample_listing(4242, title="Anchor Target")
@@ -477,7 +486,7 @@ def test_review_pagination_and_last_page_removal(
     assert ("Page 1 of 1" in page.text) == (subpage != "moderation")
     assert "page=2" not in str(page.url)
     assert page.text.count("data-review-dialog=") == 8
-    assert 'aria-label="Dismiss message"' in page.text
+    assert 'aria-label="Dismiss notification"' in page.text
 
 
 def test_overview_empty_attention_state(admin_client, monkeypatch):
@@ -487,7 +496,8 @@ def test_overview_empty_attention_state(admin_client, monkeypatch):
 
     assert "No submissions are waiting for review." in html
     assert "New job and event submissions will appear here" in html
-    assert "View all" in html
+    assert "View all" not in html
+    assert 'href="http://testserver/admin/moderation"' in html
 
 
 def test_overview_escapes_pending_preview_user_content(admin_client, monkeypatch):
@@ -521,7 +531,7 @@ def test_subpages_have_explicit_back_links_and_scoped_styles(admin_client):
         assert html.index("← Back to admin dashboard") < html.index("<h1")
         assert 'href="http://testserver/static/css/app.css' in html
         assert 'href="http://testserver/static/css/admin-dashboard.css"' in html
-        assert 'class="admin-dashboard"' in html
+        assert 'class="admin-dashboard' in html
 
 
 def test_each_subpage_renders_only_relevant_management_content(
@@ -571,10 +581,15 @@ def test_each_subpage_renders_only_relevant_management_content(
     assert 'href="http://testserver/admin/campaigns"' in creation_html
     assert "← Back to admin dashboard" in creation_html
     assert "Back to admin overview" not in creation_html
-    assert 'name="campaign_action" value="draft"' in creation_html
-    assert 'name="campaign_action" value="send"' in creation_html
-    assert 'name="campaign_action" value="schedule"' in creation_html
-    assert 'id="campaignScheduleAt" name="schedule_at_local"' in creation_html
+    assert "Campaign content" in creation_html
+    assert "Recipients" in creation_html
+    assert ">Save draft</button>" in creation_html
+    assert ">Cancel</a>" in creation_html
+    assert "Delivery options" not in creation_html
+    assert 'id="campaignScheduleAt"' not in creation_html
+    assert 'name="scheduled_at"' not in creation_html
+    assert 'name="campaign_action" value="send"' not in creation_html
+    assert 'name="campaign_action" value="schedule"' not in creation_html
 
 
 def test_empty_states_render(admin_client, monkeypatch):
@@ -823,13 +838,29 @@ def test_campaign_draft_created_and_listed(admin_client):
     assert "created=" in response.headers["location"]
     page = admin_client.get(response.headers["location"])
     assert "Campaign draft created: Scholarship update (campaign #" in page.text
+    assert '<article class="campaign-card is-new" id="campaign-' in page.text
     assert "Scholarship update" in page.text
     assert "Applications are open." in page.text
     assert "Draft" in page.text
     assert "Send now" in page.text
     assert "Schedule" in page.text
-    assert "campaign-card border-primary" in page.text
+    assert '<span class="badge bg-secondary">Draft</span>' in page.text
+    assert '<h3 class="campaign-card-title">Scholarship update</h3>' in page.text
+    assert '<span class="campaign-card-label">Audience</span>' in page.text
+    assert "All eligible alumni" in page.text
+    assert re.search(r"Created <time[^>]*>\d{1,2} [A-Z][a-z]+ \d{4}</time>", page.text) is not None
+    assert (
+        "submission-actions campaign-card-actions d-flex flex-wrap align-items-center"
+        in page.text
+    )
+    assert (
+        '<button type="submit" class="btn btn-sm btn-primary">Send now</button>'
+        in page.text
+    )
     assert ">New</span>" in page.text
+    assert "Campaign status reflects successful website notification delivery" not in page.text
+    assert "<th" not in page.text
+    assert "table-responsive" not in page.text
 
 
 def test_new_campaign_page_has_form_without_existing_campaigns(admin_client):
@@ -838,38 +869,182 @@ def test_new_campaign_page_has_form_without_existing_campaigns(admin_client):
     page = admin_client.get("/admin/campaigns/new")
 
     assert page.status_code == 200
-    assert 'id="campaignForm"' in page.text
-    assert 'name="subject"' in page.text
-    assert 'name="body"' in page.text
-    assert 'name="audience_type"' in page.text
-    assert '<div class="col-12 col-md-6" id="campaignFacultyGroup">' in page.text
-    assert '<div class="col-12 col-md-6" id="campaignDepartmentGroup">' in page.text
-    assert '<select class="form-select" id="campaignFaculty" name="faculty">' in page.text
-    assert '<select class="form-select" id="campaignDepartment" name="department">' in page.text
-    assert "clearInactiveAudienceValues" in page.text
-    assert "Create draft" in page.text
-    assert "Send now" in page.text
-    assert "Schedule" in page.text
-    assert 'id="campaignScheduleAt" name="schedule_at_local"' in page.text
-    assert 'href="http://testserver/admin/campaigns"' in page.text
+    assert 'class="admin-dashboard campaign-create"' in page.text
+    assert 'class="campaign-create-panel" id="campaignForm"' in page.text
+    assert "Campaign content" in page.text
+    assert "Recipients" in page.text
+    assert "* Required fields" in page.text
+    assert 'id="campaignSubject" name="subject" value="" required' in page.text
+    assert 'id="campaignBody" name="body" rows="7" required' in page.text
+    assert 'id="campaignAudience" name="audience_type" required' in page.text
+    assert 'id="campaignFacultyGroup" hidden' in page.text
+    assert 'id="campaignDepartmentGroup" hidden' in page.text
+    assert 'id="campaignFaculty" name="faculty">' in page.text
+    assert 'id="campaignDepartment" name="department">' in page.text
+    assert ">Save draft</button>" in page.text
+    assert ">Cancel</a>" in page.text
+    assert page.text.count('href="http://testserver/admin/campaigns"') == 1
     assert "← Back to admin dashboard" in page.text
     assert "Back to admin overview" not in page.text
     assert "Should not appear" not in page.text
     assert "campaign-card" not in page.text
     assert 'name="q"' not in page.text
+    assert "Create, send, or schedule a campaign for eligible alumni." not in page.text
+    assert '<p class="app-hero-description">' not in page.text
+    assert "Campaign details" not in page.text
+    assert "Delivery options" not in page.text
+    assert "Schedule for (local time)" not in page.text
+    assert "Campaign status reflects successful website notification delivery" not in page.text
+    assert 'name="scheduled_at"' not in page.text
+    assert 'name="campaign_action" value="send"' not in page.text
+    assert 'name="campaign_action" value="schedule"' not in page.text
 
 
-def test_manage_campaigns_page_has_cards_without_creation_form(admin_client):
-    campaign = _create_campaign(admin_client, "Managed campaign card", "Card body")
+def test_campaign_form_required_and_conditional_recipient_fields(admin_client):
+    page = admin_client.get("/admin/campaigns/new").text
+
+    for name in ("campaignSubject", "campaignBody", "campaignAudience"):
+        tag = re.search(rf"<[^>]*id=\"{name}\"[^>]*>", page)
+        assert tag is not None and " required" in tag.group(0)
+    for name in ("campaignFaculty", "campaignDepartment"):
+        tag = re.search(rf"<[^>]*id=\"{name}\"[^>]*>", page)
+        assert tag is not None and " required" not in tag.group(0)
+    for label in ("Campaign title", "Message", "Audience"):
+        assert f'{label} <span class="text-danger">*</span></label>' in page
+    assert "campaign-create-target" in page
+    assert "facultyGroup.hidden = !needsFaculty" in page
+    assert "departmentGroup.hidden = !needsDepartment" in page
+    assert "faculty.required = needsFaculty" in page
+    assert "department.required = needsDepartment" in page
+    assert "option.dataset.faculty === faculty.value" in page
+    assert "department.value = ''" in page
+    assert "JavaScript is disabled" in page
+    assert "campaignScheduleAt" not in page
+
+
+def test_campaign_form_department_options_follow_selected_faculty(
+    admin_client, monkeypatch
+):
+    monkeypatch.setattr(
+        campaigns,
+        "audience_options",
+        lambda: {
+            "faculty": ["Science and Technology", "Arts and Education"],
+            "department": [
+                "Computing and Information Technology",
+                "Computer Science",
+            ],
+        },
+    )
+    monkeypatch.setattr(
+        campaigns,
+        "audience_options_by_faculty",
+        lambda: {
+            "Science and Technology": ["Computing and Information Technology"],
+            "Arts and Education": ["Computer Science"],
+        },
+    )
+
+    page = admin_client.get("/admin/campaigns/new").text
+    assert (
+        '<option value="Computing and Information Technology" '
+        'data-faculty="Science and Technology">Computing and Information Technology</option>'
+        in page
+    )
+    assert (
+        '<option value="Computer Science" data-faculty="Arts and Education">'
+        "Computer Science</option>" in page
+    )
+
+    matching = admin_client.post(
+        "/admin/campaigns",
+        data={
+            "subject": "Department draft",
+            "body": "Draft body",
+            "audience_type": "department",
+            "faculty": "Science and Technology",
+            "department": "Computing and Information Technology",
+        },
+        follow_redirects=False,
+    )
+    assert matching.status_code == 303
+    saved = next(
+        row for row in campaigns.list_campaigns() if row["subject"] == "Department draft"
+    )
+    assert saved["audience_type"] == "department"
+    assert saved["audience_value"] == "Computing and Information Technology"
+
+    mismatched = admin_client.post(
+        "/admin/campaigns",
+        data={
+            "subject": "Mismatched department",
+            "body": "Draft body",
+            "audience_type": "department",
+            "faculty": "Arts and Education",
+            "department": "Computing and Information Technology",
+        },
+        follow_redirects=False,
+    )
+    assert mismatched.status_code == 400
+    assert "Choose a department for the selected faculty." in mismatched.text
+    assert 'value="Mismatched department"' in mismatched.text
+    assert 'value="Computing and Information Technology" data-faculty=' in mismatched.text
+
+
+def test_manage_campaigns_page_has_submission_styled_tiles_without_creation_form(
+    admin_client,
+):
+    campaign = _create_campaign(admin_client, "Managed campaign tile", "Tile body")
 
     page = admin_client.get("/admin/campaigns")
 
     assert page.status_code == 200
-    assert 'class="board-grid"' in page.text
-    assert "board-card-layout" in page.text
+    assert '<article class="campaign-card" id="campaign-' in page.text
     assert f'id="campaign-{campaign["id"]}"' in page.text
-    assert "Card body" in page.text
+    assert '<h3 class="campaign-card-title">Managed campaign tile</h3>' in page.text
+    assert '<span class="campaign-card-label">Audience</span>' in page.text
+    assert '<p class="campaign-preview">Tile body</p>' in page.text
+    assert re.search(r"Created <time[^>]*>\d{1,2} [A-Z][a-z]+ \d{4}</time>", page.text) is not None
+    assert (
+        '<div class="submission-actions campaign-card-actions d-flex flex-wrap '
+        'align-items-center gap-2" data-campaign-actions>' in page.text
+    )
+    assert "Tile body" in page.text
     assert "View full message" in page.text
+    assert (
+        '<summary class="btn btn-sm btn-outline-primary">View full message</summary>'
+        in page.text
+    )
+    assert f'id="campaignScheduleToggle-{campaign["id"]}"' in page.text
+    assert 'data-schedule-toggle aria-expanded="false"' in page.text
+    assert f'aria-controls="campaignSchedulePanel-{campaign["id"]}"' in page.text
+    assert f'id="campaignSchedulePanel-{campaign["id"]}"' in page.text
+    assert 'data-schedule-panel role="region"' in page.text
+    assert re.search(r"</footer>\s*<section class=\"campaign-schedule-panel\"", page.text) is not None
+    assert "<h4 class=\"campaign-schedule-title\"" in page.text
+    assert "Schedule campaign" in page.text
+    assert "Schedule for campaign #" not in page.text
+    assert f'for="scheduleAt{campaign["id"]}">Date and time (local time)</label>' in page.text
+    assert ">Confirm schedule</button>" in page.text
+    assert 'data-schedule-cancel type="button"' not in page.text
+    assert 'type="button" class="btn btn-sm btn-outline-secondary" data-schedule-cancel>Cancel</button>' in page.text
+    assert "new Date(scheduleInput.value).toISOString()" in page.text
+    assert "panel.hidden = !open" in page.text
+    assert "toggle.setAttribute('aria-expanded', open ? 'true' : 'false')" in page.text
+    assert "actions.hidden = open" in page.text
+    assert "sendForm.hidden = open" in page.text
+    assert "toggle.hidden = open" in page.text
+    assert "input.focus();" in page.text
+    assert "event.preventDefault();" in page.text
+    assert "setScheduleOpen(card, false, true)" in page.text
+    assert "toggle.focus();" in page.text
+    assert "Campaign status reflects successful website notification delivery" not in page.text
+    assert "flex-lg-nowrap" not in page.text
+    assert "<th" not in page.text
+    assert "campaign-table" not in page.text
+    assert "table-responsive" not in page.text
+    assert "board-grid" not in page.text
+    assert "board-card-layout" not in page.text
     assert 'href="http://testserver/admin/campaigns/new"' in page.text
     assert "← Back to admin dashboard" in page.text
     assert "Back to admin overview" not in page.text
@@ -877,12 +1052,71 @@ def test_manage_campaigns_page_has_cards_without_creation_form(admin_client):
     assert 'id="campaignForm"' not in page.text
 
 
+def test_manage_campaign_schedule_disclosure_is_scoped_and_preserves_submission(
+    admin_client,
+):
+    first = _create_campaign(admin_client, "First schedule draft", "First body")
+    second = _create_campaign(admin_client, "Second schedule draft", "Second body")
+
+    html = admin_client.get("/admin/campaigns").text
+
+    def card_for(campaign_id):
+        pattern = (
+            r'<article class="campaign-card(?: is-new)?" id="campaign-'
+            + str(campaign_id)
+            + r'".*?</article>'
+        )
+        match = re.search(pattern, html, re.DOTALL)
+        assert match is not None
+        return match.group(0)
+
+    first_card = card_for(first["id"])
+    second_card = card_for(second["id"])
+
+    assert f'id="campaignScheduleToggle-{first["id"]}"' in first_card
+    assert f'id="campaignScheduleToggle-{second["id"]}"' in second_card
+    assert f'id="campaignSchedulePanel-{first["id"]}"' in first_card
+    assert f'id="campaignSchedulePanel-{second["id"]}"' in second_card
+    assert f'aria-controls="campaignSchedulePanel-{first["id"]}"' in first_card
+    assert f'aria-controls="campaignSchedulePanel-{second["id"]}"' in second_card
+    assert first_card.count("data-schedule-toggle") == 1
+    assert second_card.count("data-schedule-toggle") == 1
+    assert "<h4 class=\"campaign-schedule-title\"" in first_card
+    assert "Schedule campaign" in first_card
+    assert "Schedule for campaign #" not in html
+    assert "Date and time (local time)" in first_card
+    assert "Date and time (local time)" in second_card
+    assert re.search(r"</form>\s*<button[^>]*data-schedule-toggle", first_card) is not None
+    assert re.search(r"</footer>\s*<section class=\"campaign-schedule-panel\"", first_card) is not None
+    assert first_card.count(
+        '<button type="submit" class="btn btn-sm btn-primary">Confirm schedule</button>'
+    ) == 1
+    assert first_card.count(
+        '<button type="button" class="btn btn-sm btn-outline-secondary" '
+        'data-schedule-cancel>Cancel</button>'
+    ) == 1
+    assert first_card.count("<form") == 2
+    assert first_card.count("</form>") == 2
+    assert re.search(
+        rf'action="(?:http://testserver)?/admin/campaigns/{first["id"]}/schedule(?:\?[^"]*)?"',
+        first_card,
+    ) is not None
+    assert '<input type="hidden" name="scheduled_at">' in first_card
+    assert '<input type="hidden" name="csrf_token"' in first_card
+    assert "new Date(scheduleInput.value).toISOString()" in html
+    assert "button.disabled = true" in html
+    assert "button.textContent = 'Working...'" in html
+    assert "sessionStorage.setItem(storageKey" in html
+    assert "const hasError = document.querySelector('.alert-danger')" in html
+    assert "input.value = pending.value" in html
+
+
 def test_campaign_message_preview_is_bounded_with_full_message_available(admin_client):
     body = "Short preview. " + ("LongBody" * 40)
     _create_campaign(admin_client, "Long campaign message", body)
 
     page = admin_client.get("/admin/campaigns").text
-    preview = re.search(r'<p class="board-card-preview">(.*?)</p>', page, re.DOTALL)
+    preview = re.search(r'<p class="campaign-preview">(.*?)</p>', page, re.DOTALL)
 
     assert preview is not None
     assert len(preview.group(1)) < len(body)
@@ -890,31 +1124,45 @@ def test_campaign_message_preview_is_bounded_with_full_message_available(admin_c
     assert '<details class="campaign-message-details">' in page
 
 
-def test_validation_error_keeps_entered_audience_and_message(admin_client, monkeypatch):
+def test_validation_error_keeps_all_entered_values(admin_client, monkeypatch):
     monkeypatch.setattr(
         campaigns,
         "audience_options",
-        lambda: {"faculty": ["Science & Technology"], "department": ["Computing"]},
+        lambda: {
+            "faculty": ["Science & Technology"],
+            "department": ["Computing and Information Technology"],
+        },
+    )
+    monkeypatch.setattr(
+        campaigns,
+        "audience_options_by_faculty",
+        lambda: {"Science & Technology": ["Computing and Information Technology"]},
     )
 
     response = admin_client.post(
         "/admin/campaigns",
         data={
-            "subject": "Preserved title",
+            "subject": "",
             "body": "Preserved body",
             "audience_type": "faculty",
             "faculty": "Science & Technology",
-            "department": "Computing",
+            "department": "Computing and Information Technology",
         },
         follow_redirects=False,
     )
 
     assert response.status_code == 400
-    assert "Choose only the value for the selected audience." in response.text
-    assert 'value="Preserved title"' in response.text
+    assert "Campaign title and message are required." in response.text
     assert "Preserved body" in response.text
     assert '<option value="faculty" selected' in response.text
     assert 'value="Science &amp; Technology" selected' in response.text
+    assert (
+        re.search(
+            r'<option[^>]*value="Computing and Information Technology"[^>]* selected',
+            response.text,
+        )
+        is not None
+    )
 
 
 def test_campaign_content_is_escaped_in_admin_list(admin_client):
@@ -951,11 +1199,137 @@ def test_campaign_form_requires_title_and_message(admin_client):
     assert len(campaigns.list_campaigns()) == before
 
 
+def test_whitespace_campaign_fields_are_rejected_with_input_preserved(
+    admin_client, monkeypatch
+):
+    monkeypatch.setattr(
+        campaigns,
+        "audience_options",
+        lambda: {
+            "faculty": ["Science & Technology"],
+            "department": ["Computing and Information Technology"],
+        },
+    )
+    monkeypatch.setattr(
+        campaigns,
+        "audience_options_by_faculty",
+        lambda: {"Science & Technology": ["Computing and Information Technology"]},
+    )
+    before = len(campaigns.list_campaigns())
+
+    response = admin_client.post(
+        "/admin/campaigns",
+        data={
+            "subject": "  ",
+            "body": " \t ",
+            "audience_type": "department",
+            "faculty": "Science and Technology",
+            "department": "Computing and Information Technology",
+        },
+        follow_redirects=False,
+    )
+
+    assert response.status_code == 400
+    assert "Campaign title and message are required." in response.text
+    assert 'id="campaignSubject" name="subject" value="  " required' in response.text
+    body_tag = re.search(
+        r'<textarea[^>]*id="campaignBody"[^>]*>(.*?)</textarea>',
+        response.text,
+        re.DOTALL,
+    )
+    assert body_tag is not None and body_tag.group(1) == " \t "
+    assert '<option value="department" selected' in response.text
+    assert (
+        re.search(
+            r'<option[^>]*value="Computing and Information Technology"[^>]* selected',
+            response.text,
+        )
+        is not None
+    )
+    assert len(campaigns.list_campaigns()) == before
+
+
+def test_campaign_form_creates_with_all_audience_without_targeting(admin_client):
+    subject = "Valid all-audience campaign"
+
+    response = admin_client.post(
+        "/admin/campaigns",
+        data={
+            "subject": subject,
+            "body": "Valid message",
+            "audience_type": "all",
+            "faculty": "",
+            "department": "",
+        },
+        follow_redirects=False,
+    )
+
+    assert response.status_code == 303
+    row = next(
+        row for row in campaigns.list_campaigns() if row["subject"] == subject
+    )
+    assert row["body"] == "Valid message"
+    assert row["audience_type"] == "all"
+    assert row["audience_value"] is None
+
+
+def test_saving_draft_does_not_schedule_or_deliver(admin_client, monkeypatch):
+    monkeypatch.setattr(
+        campaigns,
+        "audience_options",
+        lambda: {"faculty": ["Science and Technology"], "department": []},
+    )
+    monkeypatch.setattr(campaigns, "audience_options_by_faculty", dict)
+    monkeypatch.setattr(
+        campaigns,
+        "send_campaign",
+        lambda *args, **kwargs: pytest.fail("draft creation must not send"),
+    )
+    monkeypatch.setattr(
+        campaigns,
+        "schedule_campaign",
+        lambda *args, **kwargs: pytest.fail("draft creation must not schedule"),
+    )
+    subject = "Draft only campaign"
+
+    with isolate_publisher():
+        observer = RecordingObserver()
+        notification_publisher.subscribe(observer)
+        response = admin_client.post(
+            "/admin/campaigns",
+            data={
+                "subject": subject,
+                "body": "Draft body",
+                "audience_type": "faculty",
+                "faculty": "Science and Technology",
+                "campaign_action": "send",
+                "scheduled_at": "2099-06-15T10:00:00Z",
+            },
+            follow_redirects=False,
+        )
+        assert observer.events == []
+
+    assert response.status_code == 303
+    row = next(row for row in campaigns.list_campaigns() if row["subject"] == subject)
+    assert row["status"] == "draft"
+    assert row["scheduled_at"] is None
+    assert row["audience_type"] == "faculty"
+    assert row["audience_value"] == "Science and Technology"
+    page = admin_client.get(response.headers["location"])
+    assert "Campaign draft created: Draft only campaign" in page.text
+    assert "campaign-card is-new" in page.text
+
+
 def test_campaign_form_selects_and_displays_audience(admin_client, monkeypatch):
     monkeypatch.setattr(
         campaigns,
         "audience_options",
         lambda: {"faculty": ["Science & Technology"], "department": ["Computing"]},
+    )
+    monkeypatch.setattr(
+        campaigns,
+        "audience_options_by_faculty",
+        lambda: {"Science & Technology": ["Computing"]},
     )
     page = admin_client.get("/admin/campaigns/new")
     assert 'name="audience_type"' in page.text
@@ -1106,22 +1480,27 @@ def test_api_creates_targeted_campaign(
 
 
 @pytest.mark.parametrize("field", ["faculty", "department"])
-def test_web_rejects_all_alumni_with_a_target_value(admin_client, field):
+def test_web_all_alumni_rejects_stale_target_values(admin_client, field):
     before = len(campaigns.list_campaigns())
+    subject = f"All alumni with {field}"
+    stale_value = "Science" if field == "faculty" else "Computing"
+
     response = admin_client.post(
         "/admin/campaigns",
         data={
-            "subject": "Conflicting audience",
+            "subject": subject,
             "body": "Message",
             "audience_type": "all",
-            field: "Science",
+            "faculty": "Science",
+            "department": "Computing",
         },
         follow_redirects=False,
     )
+
     assert response.status_code == 400
     assert len(campaigns.list_campaigns()) == before
-    assert "Choose only the value for the selected audience." in response.text
-    assert 'value="Science"' in response.text
+    assert "Choose only the values needed for the selected audience." in response.text
+    assert f'value="{stale_value}"' in response.text
 
 
 def test_admin_sends_campaign(admin_client):
@@ -1158,102 +1537,75 @@ def test_admin_schedules_campaign_with_utc_timestamp(admin_client):
     assert row["scheduled_at"] == "2099-06-15T10:00:00+00:00"
     page = admin_client.get("/admin/campaigns")
     assert "Scheduled" in page.text
-    assert "2099-06-15T10:00:00+00:00" in page.text
+    assert "Scheduled <time datetime=\"2099-06-15T10:00:00+00:00\">15 June 2099</time>" in page.text
+    assert ">2099-06-15T10:00:00+00:00</time>" not in page.text
 
 
-def test_campaign_can_be_sent_directly_from_creation_page(admin_client):
+@pytest.mark.parametrize("legacy_action", ["send", "schedule"])
+def test_creation_ignores_legacy_delivery_actions(
+    admin_client, monkeypatch, legacy_action
+):
+    monkeypatch.setattr(
+        campaigns,
+        "audience_options",
+        lambda: {"faculty": ["Science and Technology"], "department": []},
+    )
+    monkeypatch.setattr(campaigns, "audience_options_by_faculty", dict)
+    monkeypatch.setattr(
+        campaigns,
+        "send_campaign",
+        lambda *args, **kwargs: pytest.fail("creation must not send"),
+    )
+    monkeypatch.setattr(
+        campaigns,
+        "schedule_campaign",
+        lambda *args, **kwargs: pytest.fail("creation must not schedule"),
+    )
+    subject = f"Draft only {legacy_action}"
+
     with isolate_publisher():
-        register_website_observer()
+        observer = RecordingObserver()
+        notification_publisher.subscribe(observer)
         response = admin_client.post(
             "/admin/campaigns",
             data={
-                "subject": "Instant campaign",
-                "body": "Send without the draft step",
-                "campaign_action": "send",
+                "subject": subject,
+                "body": "Draft body",
+                "audience_type": "faculty",
+                "faculty": "Science and Technology",
+                "campaign_action": legacy_action,
+                "schedule_at_local": "2099-06-15T10:00",
+                "scheduled_at": "2099-06-15T10:00:00Z",
             },
             follow_redirects=False,
         )
+        assert observer.events == []
 
     assert response.status_code == 303
     assert "created=" in response.headers["location"]
-    row = next(
-        row for row in campaigns.list_campaigns() if row["subject"] == "Instant campaign"
-    )
-    assert row["status"] == "sent"
-    page = admin_client.get(response.headers["location"])
-    assert "Campaign sent: Instant campaign" in page.text
-    assert "campaign-card border-primary" in page.text
-
-
-def test_campaign_can_be_scheduled_directly_from_creation_page(admin_client):
-    response = admin_client.post(
-        "/admin/campaigns",
-        data={
-            "subject": "Scheduled from creation",
-            "body": "Pick a time before creating",
-            "campaign_action": "schedule",
-            "schedule_at_local": "2099-06-15T10:00",
-            "scheduled_at": "2099-06-15T10:00:00Z",
-        },
-        follow_redirects=False,
-    )
-
-    assert response.status_code == 303
-    row = next(
-        row
-        for row in campaigns.list_campaigns()
-        if row["subject"] == "Scheduled from creation"
-    )
-    assert row["status"] == "scheduled"
-    assert row["scheduled_at"] == "2099-06-15T10:00:00+00:00"
-    page = admin_client.get(response.headers["location"])
-    assert "Campaign scheduled for 2099-06-15T10:00:00+00:00 (UTC)" in page.text
-    assert "Scheduled" in page.text
-
-
-def test_creation_validation_preserves_delivery_choice(admin_client):
-    response = admin_client.post(
-        "/admin/campaigns",
-        data={
-            "subject": "",
-            "body": "Preserved body",
-            "campaign_action": "schedule",
-            "schedule_at_local": "2099-06-15T10:00",
-            "scheduled_at": "2099-06-15T10:00:00Z",
-        },
-        follow_redirects=False,
-    )
-
-    assert response.status_code == 400
-    assert "Campaign title and message are required." in response.text
-    assert "Preserved body" in response.text
-    assert 'value="2099-06-15T10:00"' in response.text
-    assert 'name="scheduled_at" value="2099-06-15T10:00:00Z"' in response.text
-    assert 'name="campaign_action" value="schedule"' in response.text
-
-
-def test_direct_schedule_without_time_keeps_draft_and_reports_error(admin_client):
-    response = admin_client.post(
-        "/admin/campaigns",
-        data={
-            "subject": "Schedule needs time",
-            "body": "Missing timestamp",
-            "campaign_action": "schedule",
-            "schedule_at_local": "",
-            "scheduled_at": "",
-        },
-        follow_redirects=False,
-    )
-
-    assert response.status_code == 303
-    row = next(
-        row
-        for row in campaigns.list_campaigns()
-        if row["subject"] == "Schedule needs time"
-    )
+    row = next(row for row in campaigns.list_campaigns() if row["subject"] == subject)
     assert row["status"] == "draft"
+    assert row["scheduled_at"] is None
     page = admin_client.get(response.headers["location"])
-    assert "Choose a date and time for the campaign." in page.text
+    assert f"Campaign draft created: {subject}" in page.text
+    assert "campaign-card is-new" in page.text
+    assert "Campaign sent:" not in page.text
+    assert "Campaign scheduled for" not in page.text
+
+
+def test_management_schedule_requires_timestamp(admin_client):
+    campaign = _create_campaign(admin_client, "Schedule needs time", "Missing timestamp")
+
+    response = admin_client.post(
+        f"/admin/campaigns/{campaign['id']}/schedule",
+        data={"scheduled_at": ""},
+        follow_redirects=False,
+    )
+
+    assert response.status_code == 303
+    row = next(row for row in campaigns.list_campaigns() if row["id"] == campaign["id"])
+    assert row["status"] == "draft"
+    assert "scheduled_at is required" in admin_client.get("/admin/campaigns").text
 
 
 def test_schedule_rejects_timestamp_without_timezone(admin_client):

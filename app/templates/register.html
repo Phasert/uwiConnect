@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% from "partials/flash_messages.html" import flash_messages with context %}
 {% block title %}Register · UWI Connect{% endblock %}
 
 {% block content %}
@@ -66,9 +67,7 @@
         <a class="btn btn-outline-secondary" href="{{ url_for('login_view') }}">Back to sign in</a>
       </div>
 
-      {% for message in get_flashed_messages(request) %}
-      <div class="alert alert-{{ message.type }} mb-0" role="alert">{{ message.message }}</div>
-      {% endfor %}
+      {{ flash_messages(false, "mb-0") }}
     </form>
   </div>
 </div>
