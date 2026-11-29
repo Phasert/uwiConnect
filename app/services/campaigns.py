@@ -86,6 +86,8 @@ def _campaign_event(campaign: Campaign) -> NotificationEvent:
         campaign_id=campaign.id,
         message=event_message,
         event_id=f"campaign-{campaign.id}-sent",
+        campaign_subject=campaign.subject,
+        campaign_body=campaign.body,
     )
     try:
         with Session(engine) as session:

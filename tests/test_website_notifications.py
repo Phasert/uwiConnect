@@ -436,6 +436,9 @@ def test_publish_listing_triggers_website_observer(wired, monkeypatch):
         result = boards.publish_listing(admin.id, listing.id)
         assert result["ok"], result
         assert result["listing"]["status"] == "published"
+        assert result["notified"] is True
+        assert result["notification_status"] == "partial"
+        assert result["notification_channels"]["website"] == "processed"
 
     with Session(bound_engine) as session:
         for listing_id in titles:

@@ -736,6 +736,34 @@ def test_admin_approves_pending_listing(admin_client, alumni_client):
     assert "Approval Demo Role" not in page.text
 
 
+@pytest.mark.parametrize(
+    "status,website,email,warning",
+    [
+        ("no_observers", "not_registered", "not_registered", "no observers are registered"),
+        ("failed", "failed", "not_registered", "In-app notification processing failed"),
+        ("partial", "processed", "failed", "Email notification processing failed"),
+        ("processed", "not_registered", "processed", "In-app notification processing was not available"),
+    ],
+)
+def test_publish_reports_notification_warning(
+    admin_client, monkeypatch, status, website, email, warning
+):
+    monkeypatch.setattr(
+        "app.routers.admin_home.boards.publish_listing",
+        lambda admin_id, listing_id: {
+            "ok": True,
+            "notification_status": status,
+            "notification_channels": {"website": website, "email": email},
+        },
+    )
+    response = admin_client.post("/admin/listings/999/publish", follow_redirects=False)
+    assert response.status_code == 303
+    page = admin_client.get("/admin/moderation")
+    assert "Listing #999 approved and published." in page.text
+    assert warning in page.text
+    assert "alert-warning" in page.text
+
+
 def test_admin_rejects_with_reason(admin_client, alumni_client):
     listing_id = _submit_listing(alumni_client, "event", "Rejection Demo Event")
 
@@ -1929,7 +1957,11 @@ def test_moderation_empty_filtered_results_show_reset(admin_client, monkeypatch)
 def test_moderation_action_preserves_valid_filters(admin_client, monkeypatch):
     monkeypatch.setattr(
         "app.routers.admin_home.boards.publish_listing",
-        lambda admin_id, listing_id: {"ok": True},
+        lambda admin_id, listing_id: {
+            "ok": True,
+            "notification_status": "processed",
+            "notification_channels": {"website": "processed", "email": "not_registered"},
+        },
     )
     response = admin_client.post(
         "/admin/listings/999/publish?q=Role&kind=job&sort=title_asc",

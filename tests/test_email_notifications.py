@@ -200,6 +200,8 @@ def _campaign_event(
         message="Campaign announcement",
         event_id=event_id,
         recipients=recipients,
+        campaign_subject="Alumni update",
+        campaign_body="Full campaign announcement",
     )
 
 
@@ -253,8 +255,55 @@ def test_campaign_event_sends_to_all_resolved_recipients(
         "one@my.uwi.edu",
         "two@uwi.edu",
     ]
-    assert {call["subject"] for call in sender.calls} == {"UWI Connect campaign"}
+    assert {call["subject"] for call in sender.calls} == {"Alumni update"}
+    assert {call["message"] for call in sender.calls} == {"Full campaign announcement"}
     assert {row.event_type for row in _rows(test_session)} == {CAMPAIGN_SENT}
+
+
+def test_campaign_without_subject_fails_without_sending(test_session, delivery_store) -> None:
+    sender = FakeSender()
+    observer = EmailNotificationObserver(
+        sender=sender,
+        recipient_selector=_recipients(),
+        delivery_store=delivery_store,
+    )
+    event = NotificationEvent(
+        CAMPAIGN_SENT,
+        campaign_id=3,
+        recipients=(NotificationRecipient(1, "one@my.uwi.edu"),),
+        campaign_body="Full campaign announcement",
+    )
+
+    with pytest.raises(EmailDeliveryError, match="EmailSendError"):
+        observer(event)
+
+    assert sender.calls == []
+    assert _rows(test_session) == []
+
+
+@pytest.mark.parametrize("body", [None, "", "   "])
+def test_campaign_without_body_fails_without_sending(
+    test_session, delivery_store, body
+) -> None:
+    sender = FakeSender()
+    observer = EmailNotificationObserver(
+        sender=sender,
+        recipient_selector=_recipients(),
+        delivery_store=delivery_store,
+    )
+    event = NotificationEvent(
+        CAMPAIGN_SENT,
+        campaign_id=3,
+        recipients=(NotificationRecipient(1, "one@my.uwi.edu"),),
+        campaign_subject="Alumni update",
+        campaign_body=body,
+    )
+
+    with pytest.raises(EmailDeliveryError, match="EmailSendError"):
+        observer(event)
+
+    assert sender.calls == []
+    assert _rows(test_session) == []
 
 
 def test_replaying_event_skips_recorded_successes(test_session, delivery_store) -> None:

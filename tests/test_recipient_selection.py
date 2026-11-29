@@ -95,10 +95,15 @@ def test_faculty_only_target_matches_faculty_and_ignores_department(
     test_session,
 ) -> None:
     matching = _user(test_session, "match@my.uwi.edu")
+    faculty_only = _user(
+        test_session, "faculty@my.uwi.edu", faculty=" science AND technology ", department=None
+    )
     other_faculty = _user(test_session, "other@my.uwi.edu", faculty="Engineering")
     listing = _listing(test_session, faculty="Science and Technology")
 
-    assert _selected_ids(_listing_event(listing.id), test_session) == {matching.id}
+    assert _selected_ids(_listing_event(listing.id), test_session) == {
+        matching.id, faculty_only.id
+    }
     assert other_faculty.id not in _selected_ids(
         _listing_event(listing.id), test_session
     )
@@ -108,12 +113,17 @@ def test_department_only_target_matches_department_and_ignores_faculty(
     test_session,
 ) -> None:
     matching = _user(test_session, "match@my.uwi.edu", faculty="Engineering")
+    department_only = _user(
+        test_session, "department@my.uwi.edu", faculty=None, department=" computer SCIENCE "
+    )
     other_department = _user(
         test_session, "other@my.uwi.edu", department="Electrical Engineering"
     )
     listing = _listing(test_session, department="Computer Science")
 
-    assert _selected_ids(_listing_event(listing.id), test_session) == {matching.id}
+    assert _selected_ids(_listing_event(listing.id), test_session) == {
+        matching.id, department_only.id
+    }
     assert other_department.id not in _selected_ids(
         _listing_event(listing.id), test_session
     )
@@ -171,7 +181,7 @@ def test_combined_targets_require_both_values_to_match(
         (None, None),
     ],
 )
-def test_missing_or_blank_qualifications_exclude_recipient_from_all_listings(
+def test_missing_qualifications_excluded_only_when_listing_targets_them(
     test_session, faculty: str | None, department: str | None
 ) -> None:
     qualified = _user(test_session, "qualified@my.uwi.edu")
@@ -183,10 +193,10 @@ def test_missing_or_blank_qualifications_exclude_recipient_from_all_listings(
     )
     untargeted = _listing(test_session)
 
-    for listing in (targeted, untargeted):
-        selected = _selected_ids(_listing_event(listing.id), test_session)
-        assert qualified.id in selected
-        assert unqualified.id not in selected
+    assert _selected_ids(_listing_event(targeted.id), test_session) == {qualified.id}
+    assert _selected_ids(_listing_event(untargeted.id), test_session) == {
+        qualified.id, unqualified.id
+    }
 
 
 def test_existing_untargeted_listing_matches_qualified_recipients(test_session) -> None:
@@ -279,10 +289,15 @@ def test_email_selector_reuses_the_shared_audience(
     test_session, website_engine
 ) -> None:
     qualified = _user(test_session, "qualified@my.uwi.edu")
+    faculty_only = _user(test_session, "faculty@my.uwi.edu", department=None)
     _user(test_session, "unqualified@my.uwi.edu", faculty=None)
     listing = _listing(test_session, faculty="Science and Technology")
 
-    assert email_recipient_selector(_listing_event(listing.id)) == [qualified.email]
+    event = _listing_event(listing.id)
+    WebsiteNotificationObserver()(event)
+    rows = test_session.exec(select(Notification)).all()
+    assert {row.user_id for row in rows} == {qualified.id, faculty_only.id}
+    assert set(email_recipient_selector(event)) == {qualified.email, faculty_only.email}
 
 
 def test_replay_does_not_duplicate_website_notifications(

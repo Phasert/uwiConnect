@@ -9,6 +9,7 @@ from app.services.email_sender import (
     EmailConfigurationError,
     EmailError,
     EmailSender,
+    EmailSendError,
     SmtpEmailSender,
 )
 from app.services.email_service import SMTPEmailService
@@ -29,11 +30,17 @@ class EmailDeliveryError(RuntimeError):
 
 def _subject(event: NotificationEvent) -> str:
     if event.event_type == CAMPAIGN_SENT:
-        return "UWI Connect campaign"
+        if not event.campaign_subject or not event.campaign_subject.strip():
+            raise EmailSendError("campaign subject must be a non-empty string")
+        return event.campaign_subject
     return "New UWI Connect listing"
 
 
 def _body(event: NotificationEvent) -> str:
+    if event.event_type == CAMPAIGN_SENT:
+        if not event.campaign_body or not event.campaign_body.strip():
+            raise EmailSendError("campaign body must be a non-empty string")
+        return event.campaign_body
     return event.message.strip() if event.message.strip() else event.event_type
 
 

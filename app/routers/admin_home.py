@@ -397,10 +397,39 @@ async def admin_campaigns_view(request: Request, user: AdminDep):
 async def admin_publish_listing(request: Request, listing_id: int, user: AdminDep):
     filters = _listing_filter_state(request, LISTING_SORT_OPTIONS, "created_desc")
     result = boards.publish_listing(user.id, listing_id)
-    return _review_result(
-        request, "admin_moderation_view", filters, result,
-        f"Listing #{listing_id} approved and published.", "The listing could not be approved.",
+    warnings = []
+    if result.get("ok"):
+        notification_status = result["notification_status"]
+        channels = result["notification_channels"]
+        if notification_status == "no_observers":
+            warnings.append(
+                "Notification processing was not attempted: no observers are registered."
+            )
+        else:
+            if channels["website"] == "not_registered":
+                warnings.append("In-app notification processing was not available.")
+            elif channels["website"] != "processed":
+                warnings.append(
+                    "In-app notification processing failed or was incomplete."
+                )
+            if channels["email"] in {"failed", "partial"}:
+                warnings.append(
+                    "Email notification processing failed or was incomplete."
+                )
+            if notification_status in {"failed", "partial"} and not warnings:
+                warnings.append("A notification observer failed.")
+
+    response = _review_result(
+        request,
+        "admin_moderation_view",
+        filters,
+        result,
+        f"Listing #{listing_id} approved and published.",
+        "The listing could not be approved.",
     )
+    for warning in warnings:
+        flash(request, warning, "warning")
+    return response
 
 
 @router.post("/admin/listings/{listing_id}/reject")

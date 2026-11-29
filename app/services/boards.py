@@ -698,7 +698,20 @@ def deny_deletion(admin_id: int, listing_id: int) -> dict[str, Any]:
         return {"ok": True, "listing": listing.model_dump()}
 
 
+def _notification_status(attempted: int, failed: int, *, empty: str) -> str:
+    if not attempted:
+        return empty
+    if not failed:
+        return "processed"
+    if failed == attempted:
+        return "failed"
+    return "partial"
+
+
 def publish_listing(admin_id: int, listing_id: int) -> dict[str, Any]:
+    from app.services.email_notifications import EmailNotificationObserver
+    from app.services.website_notifications import WebsiteNotificationObserver
+
     user = get_user(admin_id)
     if not user or user["role"] != "admin":
         return {"ok": False, "error": "admin only"}
@@ -716,7 +729,7 @@ def publish_listing(admin_id: int, listing_id: int) -> dict[str, Any]:
         session.refresh(listing)
         row = listing.model_dump()
 
-    notification_publisher.notify(
+    publish_result = notification_publisher.notify(
         NotificationEvent(
             event_type=LISTING_PUBLISHED,
             listing_id=listing_id,
@@ -724,7 +737,32 @@ def publish_listing(admin_id: int, listing_id: int) -> dict[str, Any]:
             message=f"New {row['kind']} on the board: {row['title']}",
         )
     )
-    return {"ok": True, "listing": row, "notified": True}
+    channels = {}
+    for name, observer_type in (
+        ("website", WebsiteNotificationObserver),
+        ("email", EmailNotificationObserver),
+    ):
+        attempted = sum(
+            isinstance(observer, observer_type)
+            for observer in publish_result.attempted_observers
+        )
+        failed = sum(
+            isinstance(observer, observer_type)
+            for observer in publish_result.failed_observers
+        )
+        channels[name] = _notification_status(attempted, failed, empty="not_registered")
+
+    return {
+        "ok": True,
+        "listing": row,
+        "notified": channels["website"] == "processed",
+        "notification_status": _notification_status(
+            len(publish_result.attempted_observers),
+            len(publish_result.failed_observers),
+            empty="no_observers",
+        ),
+        "notification_channels": channels,
+    }
 
 
 def reject_listing(
