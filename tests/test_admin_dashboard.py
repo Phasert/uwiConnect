@@ -319,6 +319,11 @@ def test_overview_links_resolve_to_authenticated_pages(admin_client):
     assert "Manage campaigns" in page.text
     assert 'href="http://testserver/admin/campaigns/new"' in page.text
     assert 'href="http://testserver/admin/campaigns"' in page.text
+    campaign_panel = page.text.split('id="campaignCardHeading"', 1)[1].split(
+        "</section>", 1
+    )[0]
+    assert "New campaign" not in campaign_panel
+    assert "Manage campaigns" in campaign_panel
     assert "#campaignHeading" not in page.text
     for path in ("/admin/campaigns/new", "/admin/campaigns"):
         assert admin_client.get(path).status_code == 200
