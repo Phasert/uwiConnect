@@ -2,6 +2,7 @@ from fastapi.testclient import TestClient
 
 from app.main import app
 from app.seed import seed
+from tests.campaign_test_helpers import isolate_publisher
 from tests.listing_auth_helpers import auth_headers, browse_as_verified, login
 from tests.listing_test_helpers import complete_listing_payload
 
@@ -83,6 +84,27 @@ def test_admin_approval_publishes_pending_listing():
     assert r.json()["listing"]["status"] == "published"
     assert listing_id in _public_ids("/api/boards?kind=event")
     assert listing_id not in _pending_ids(admin["id"])
+
+
+def test_publish_api_reports_no_notification_observers():
+    alum = _login("alumni.verified@my.uwi.edu", "alumni-dev")
+    admin = _login("admin@uwi.edu", "admin-dev")
+    listing_id = _submit(
+        alum["id"], {"kind": "event", "title": "No observers", "body": "Body"}
+    )["listing"]["id"]
+
+    with isolate_publisher():
+        response = _publish(admin["id"], listing_id)
+
+    assert response.status_code == 200
+    result = response.json()
+    assert result["listing"]["status"] == "published"
+    assert result["notified"] is False
+    assert result["notification_status"] == "no_observers"
+    assert result["notification_channels"] == {
+        "website": "not_registered",
+        "email": "not_registered",
+    }
 
 
 def test_admin_rejection_hides_pending_listing():

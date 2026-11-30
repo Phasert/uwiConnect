@@ -1,5 +1,3 @@
-import html
-
 from fastapi import Request, status
 from fastapi.responses import HTMLResponse, RedirectResponse
 
@@ -268,7 +266,7 @@ async def submit_listing_action(
             request,
             user,
             form_kind=kind,
-            form_data={name: html.escape(value) for name, value in values.items()},
+            form_data=values,
             form_error=result.get("error", "The listing could not be submitted."),
         )
 

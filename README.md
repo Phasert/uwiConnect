@@ -88,6 +88,18 @@ instances; use a deployment-edge rate limiter for distributed IP protection.
 
 Same-origin browser clients can obtain a separate CSRF token from `GET /api/auth/csrf`; send it in `X-CSRF-Token` on state-changing fetch requests. Native SSR forms submit the same token as a hidden `csrf_token` field. The CSRF endpoint never returns the HttpOnly JWT.
 
+Listing publication commits independently of notification processing. Its API
+result includes `notification_status` (`processed`, `partial`, `failed`, or
+`no_observers`) and `notification_channels` with website and email statuses
+(`processed`, `partial`, `failed`, or `not_registered`). The existing `notified`
+flag indicates successful website processing. These report observer outcomes,
+not the number of eligible recipients or confirmed delivery. Failed listing
+notifications are not automatically retried.
+
+Listing notifications go to eligible alumni who match every faculty or
+department target specified by the listing. An untargeted listing includes all
+eligible alumni, including those without both profile fields.
+
 ## Campaign delivery and scheduling
 
 Administrators can target all eligible alumni, or select a faculty or department
@@ -96,6 +108,8 @@ and letter case. In every audience, recipients must be verified, active,
 non-revoked alumni with an approved UWI email address. If
 `NOTIFICATION_EMAIL_ENABLED=true`, the shared SMTP observer also attempts email
 delivery to the same eligible recipients as the website notification observer.
+Campaign emails contain the full configured body; website notifications show a
+short summary.
 Per-recipient email preferences are not currently configurable.
 Campaign success depends on website notification delivery. Email is attempted
 independently when enabled and is best-effort: an email failure alone does not
@@ -133,14 +147,10 @@ processor uses these settings for optional email delivery.
 
 ## Template escaping
 
-The Jinja environment currently has autoescaping disabled. Moderation,
-revision, and deletion review templates explicitly escape submitted listing
-content, and the campaign table escapes campaign titles and bodies. Other
-templates still render user-controlled listing/form values without consistent
-escaping (including `app.html`, `landing.html`, and `alumni_dashboard.html`).
-Enabling autoescaping globally would affect all shared templates and should be
-coordinated with the dashboard, listing, and shared-layout owners before that
-broader change is made.
+The shared Jinja environment autoescapes HTML templates. Pass user-provided
+values to templates without pre-escaping them, and use context-appropriate
+encoding for non-HTML contexts such as JSON in HTML attributes. Trusted template
+macros continue to render their markup normally.
 
 ## Student brief
 

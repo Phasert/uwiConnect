@@ -18,6 +18,7 @@ from datetime import datetime, timezone
 from fastapi import Form, Request, status
 from fastapi.responses import HTMLResponse, RedirectResponse
 from sqlalchemy import text
+from sqlalchemy.exc import SQLAlchemyError
 
 from app.config import (
     clear_settings_cache,
@@ -33,6 +34,7 @@ from . import router, templates
 
 _STARTED_AT = time.time()
 _SESSION_KEY = "config_panel_unlocked"
+_DROP_CONFIRMATION = "DROP"
 
 
 def _panel_enabled() -> bool:
@@ -72,12 +74,12 @@ def _gather_status() -> dict:
             db_ok = True
             try:
                 user_count = conn.execute(text('SELECT COUNT(*) FROM "user"')).scalar()
-            except Exception:
+            except SQLAlchemyError:
                 try:
                     user_count = conn.execute(text("SELECT COUNT(*) FROM user")).scalar()
-                except Exception as exc:  # noqa: BLE001
+                except SQLAlchemyError as exc:
                     db_error = f"tables may be missing ({exc})"
-    except Exception as exc:  # noqa: BLE001
+    except SQLAlchemyError as exc:
         db_error = str(exc)
 
     uptime = int(time.time() - _STARTED_AT)
@@ -231,10 +233,33 @@ async def config_reinit_db_action(
     request: Request,
     drop: str = Form(""),
     seed: str = Form(""),
+    confirm_drop: str = Form(""),
 ):
     gate = _require_panel(request)
     if gate is not None:
         return gate
+
+    if drop:
+        if get_settings().env.lower() in {"prod", "production"}:
+            flash(
+                request,
+                "Dropping database tables is disabled in production.",
+                "danger",
+            )
+            return RedirectResponse(
+                url=request.url_for("config_panel_view"),
+                status_code=status.HTTP_303_SEE_OTHER,
+            )
+        if confirm_drop != _DROP_CONFIRMATION:
+            flash(
+                request,
+                "Type DROP to confirm dropping all database tables.",
+                "danger",
+            )
+            return RedirectResponse(
+                url=request.url_for("config_panel_view"),
+                status_code=status.HTTP_303_SEE_OTHER,
+            )
 
     try:
         if drop:

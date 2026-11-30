@@ -41,6 +41,8 @@ class NotificationEvent:
     event_id: str = field(default_factory=lambda: str(uuid4()))
     kind: str | None = None
     recipients: tuple[NotificationRecipient, ...] | None = field(default=None, repr=False)
+    campaign_subject: str | None = None
+    campaign_body: str | None = field(default=None, repr=False)
 
     def __post_init__(self) -> None:
         if self.event_type == LISTING_PUBLISHED:

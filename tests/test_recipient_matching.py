@@ -95,29 +95,31 @@ def test_listing_without_targets_matches_qualified_recipient(
 
 
 @pytest.mark.parametrize(
-    ("recipient_faculty", "recipient_department"),
+    (
+        "recipient_faculty",
+        "recipient_department",
+        "target_faculty",
+        "target_department",
+        "expected",
+    ),
     [
-        (None, "Computer Science"),
-        ("Science and Technology", None),
-        ("  ", "Computer Science"),
-        ("Science and Technology", ""),
-        (None, None),
+        (None, "Computer Science", None, None, True),
+        ("Science and Technology", None, None, None, True),
+        (None, None, "", "  ", True),
+        (" science AND technology ", None, "Science and Technology", None, True),
+        (None, " computer SCIENCE ", None, "Computer Science", True),
+        (None, "Computer Science", "Science and Technology", None, False),
+        ("Science and Technology", None, None, "Computer Science", False),
+        ("  ", "Computer Science", "Science and Technology", "Computer Science", False),
+        ("Science and Technology", "", "Science and Technology", "Computer Science", False),
     ],
 )
-@pytest.mark.parametrize(
-    ("target_faculty", "target_department"),
-    [
-        (None, None),
-        ("Science and Technology", None),
-        (None, "Computer Science"),
-        ("Science and Technology", "Computer Science"),
-    ],
-)
-def test_missing_recipient_qualification_never_matches(
+def test_missing_recipient_qualification_only_matters_when_targeted(
     recipient_faculty: str | None,
     recipient_department: str | None,
     target_faculty: str | None,
     target_department: str | None,
+    expected: bool,
 ) -> None:
     assert (
         qualifications_match(
@@ -126,5 +128,5 @@ def test_missing_recipient_qualification_never_matches(
             target_faculty=target_faculty,
             target_department=target_department,
         )
-        is False
+        is expected
     )

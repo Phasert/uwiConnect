@@ -191,8 +191,8 @@ def _pending_listing(
     *,
     kind: str,
     title: str,
-    faculty: str = "Science and Technology",
-    department: str = "Computer Science",
+    faculty: str | None = "Science and Technology",
+    department: str | None = "Computer Science",
 ) -> Listing:
     listing = Listing(
         author_id=admin_id,
@@ -250,6 +250,11 @@ def test_approved_job_and_event_publication_use_bell_and_email_audiences(stack) 
         ]
 
     assert all(result["ok"] and result["notified"] for result in results)
+    assert all(result["notification_status"] == "processed" for result in results)
+    assert all(
+        result["notification_channels"] == {"website": "processed", "email": "processed"}
+        for result in results
+    )
     assert [event.event_type for event in captured.events] == [
         LISTING_PUBLISHED,
         LISTING_PUBLISHED,
@@ -311,11 +316,118 @@ def test_approved_job_and_event_publication_use_bell_and_email_audiences(stack) 
     )
 
 
+@pytest.mark.parametrize(
+    "faculty,department,expected",
+    [
+        (None, None, {"matching", "unqualified", "other_faculty", "faculty_only", "department_only"}),
+        (" science AND technology ", None, {"matching", "faculty_only"}),
+        (None, " computer SCIENCE ", {"matching", "other_faculty", "department_only"}),
+    ],
+)
+def test_listing_targets_reach_same_eligible_website_and_email_audience(
+    stack, faculty, department, expected
+) -> None:
+    people = _audience(stack.session)
+    people.faculty_only = _user(stack.session, "faculty@my.uwi.edu", department=None)
+    people.department_only = _user(stack.session, "department@my.uwi.edu", faculty=None)
+    listing = _pending_listing(
+        stack.session, people.admin.id, kind="job", title="Targets",
+        faculty=faculty, department=department,
+    )
+
+    with isolate_publisher():
+        register_website_observer()
+        assert register_email_observer(_settings()) is True
+        result = boards_module.publish_listing(people.admin.id, listing.id)
+
+    assert result["notification_status"] == "processed"
+    assert {row.user_id for row in _notification_rows(stack.engine, LISTING_PUBLISHED)} == {
+        getattr(people, name).id for name in expected
+    }
+    assert set(_email_recipients(stack.transport, subject="New UWI Connect listing")) == {
+        getattr(people, name).email for name in expected
+    }
+
+
+@pytest.mark.parametrize(
+    (
+        "website_enabled,website_fails,email_enabled,email_fails,"
+        "status,website_status,email_status,notified"
+    ),
+    [
+        (False, False, False, False, "no_observers", "not_registered", "not_registered", False),
+        (True, False, False, False, "processed", "processed", "not_registered", True),
+        (True, False, True, True, "partial", "processed", "failed", True),
+        (True, True, True, False, "partial", "failed", "processed", False),
+        (True, True, True, True, "failed", "failed", "failed", False),
+        (False, False, True, False, "processed", "not_registered", "processed", False),
+    ],
+)
+def test_listing_reports_independent_notification_outcomes(
+    stack,
+    monkeypatch,
+    website_enabled,
+    website_fails,
+    email_enabled,
+    email_fails,
+    status,
+    website_status,
+    email_status,
+    notified,
+) -> None:
+    people = _audience(stack.session)
+    listing = _pending_listing(stack.session, people.admin.id, kind="job", title="Report")
+    if website_fails:
+        def fail_selection(event, session):
+            raise RuntimeError("simulated website failure")
+
+        monkeypatch.setattr(website_module, "select_recipients", fail_selection)
+    if email_fails:
+        stack.transport.fail_recipients = {people.matching.email}
+
+    with isolate_publisher():
+        if website_enabled:
+            register_website_observer()
+        if email_enabled:
+            assert register_email_observer(_settings()) is True
+        result = boards_module.publish_listing(people.admin.id, listing.id)
+
+    assert result["ok"] is True
+    assert result["listing"]["status"] == "published"
+    assert result["notified"] is notified
+    assert result["notification_status"] == status
+    assert result["notification_channels"] == {
+        "website": website_status,
+        "email": email_status,
+    }
+    with Session(stack.engine) as session:
+        assert session.get(Listing, listing.id).status == "published"
+    rows = _notification_rows(stack.engine, LISTING_PUBLISHED)
+    assert len(rows) == int(website_enabled and not website_fails)
+    assert len(stack.transport.messages) == int(email_enabled)
+
+
+def test_auxiliary_observer_does_not_count_as_website_delivery(stack) -> None:
+    people = _audience(stack.session)
+    listing = _pending_listing(stack.session, people.admin.id, kind="job", title="Report")
+    observer = RecordingObserver()
+
+    with isolate_publisher():
+        notification_publisher.subscribe(observer)
+        result = boards_module.publish_listing(people.admin.id, listing.id)
+
+    assert len(observer.events) == 1
+    assert result["notification_status"] == "processed"
+    assert result["notification_channels"]["website"] == "not_registered"
+    assert result["notified"] is False
+
+
 def test_campaign_includes_unqualified_eligible_alumni_and_replay_is_idempotent(
     stack,
 ) -> None:
     people = _audience(stack.session)
     captured = RecordingObserver()
+    body = "A new opportunity. " * 10 + "\nFinal campaign details."
 
     with isolate_publisher():
         notification_publisher.subscribe(captured)
@@ -323,7 +435,7 @@ def test_campaign_includes_unqualified_eligible_alumni_and_replay_is_idempotent(
         assert register_email_observer(_settings()) is True
 
         created = campaigns_module.create_draft(
-            people.admin.id, subject=" alumni update ", body="A new opportunity."
+            people.admin.id, subject=" alumni update ", body=body
         )
         assert created["ok"] is True
         campaign_id = created["campaign"]["id"]
@@ -334,8 +446,11 @@ def test_campaign_includes_unqualified_eligible_alumni_and_replay_is_idempotent(
         assert len(captured.events) == 1
         event = captured.events[0]
         assert event.event_id == f"campaign-{campaign_id}-sent"
+        assert event.campaign_body == body
+        assert event.message == f"Campaign:  alumni update  - {body[:120]}"
 
         website_before = _notification_rows(stack.engine, CAMPAIGN_SENT)
+        assert all(row.message == event.message for row in website_before)
         email_before = list(stack.transport.messages)
 
         notification_publisher.notify(event)
@@ -356,16 +471,12 @@ def test_campaign_includes_unqualified_eligible_alumni_and_replay_is_idempotent(
         people.other_faculty.email,
     }
     assert (
-        set(_email_recipients(stack.transport, subject="UWI Connect campaign"))
+        set(_email_recipients(stack.transport, subject="alumni update"))
         == expected_emails
     )
     assert stack.transport.messages == email_before
 
-    assert all(
-        " ".join(str(message["body"]).split())
-        == "Campaign: alumni update - A new opportunity."
-        for message in stack.transport.messages
-    )
+    assert all(message["body"] == body for message in stack.transport.messages)
 
 
 def test_partial_smtp_failure_keeps_website_and_healthy_observer_success(stack) -> None:
@@ -383,6 +494,8 @@ def test_partial_smtp_failure_keeps_website_and_healthy_observer_success(stack) 
         campaign_id=campaign_id,
         message="Campaign: Partial failure",
         event_id="fake-smtp-partial-failure",
+        campaign_subject="Partial failure",
+        campaign_body="Some mail is rejected.",
         recipients=tuple(
             NotificationRecipient(user.id, user.email)
             for user in (people.matching, people.unqualified, people.other_faculty)

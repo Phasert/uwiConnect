@@ -3,14 +3,17 @@
 from __future__ import annotations
 
 import importlib
-from contextlib import suppress
 
 from sqlmodel import Session, select
 
-from app.database import drop_all, engine, ensure_db_and_tables
+from app.database import (
+    drop_all,
+    engine,
+    ensure_db_and_tables,
+    is_db_not_ready_error,
+)
 from app.models.listing import Listing
 from app.models.user import User
-from app.services import notifications
 from app.services.qualification_options import seed_qualification_options
 from app.utilities.security import encrypt_password
 
@@ -32,9 +35,11 @@ def seed(*, reset: bool = False) -> None:
     importlib.import_module("app.models")
 
     if reset:
-        with suppress(Exception):
+        try:
             drop_all()
-        notifications.clear_observers()
+        except Exception as exc:
+            if not is_db_not_ready_error(exc):
+                raise
     ensure_db_and_tables()
 
     with Session(engine) as session:

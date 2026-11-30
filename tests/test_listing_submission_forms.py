@@ -1,4 +1,5 @@
 import re
+from html.parser import HTMLParser
 
 import pytest
 from fastapi.testclient import TestClient
@@ -420,6 +421,46 @@ def test_backend_rejection_preserves_input_without_success(client, monkeypatch):
     assert "company_name is required for job listings" in response.text
     assert 'value="Acme"' in response.text
     assert "Listing submitted for review." not in response.text
+
+
+def test_rejected_form_escapes_and_preserves_submitted_text(client, monkeypatch):
+    payload = 'A & B "<img src=x onerror=alert(1)>"'
+    monkeypatch.setattr(
+        "app.routers.user_home.boards.submit_listing",
+        lambda author_id, **kwargs: {"ok": False, "error": "Invalid listing"},
+    )
+    response = _login(client).post(
+        "/app/dashboard/submit",
+        data=_job_data(title=payload, body=payload),
+    )
+
+    class FormParser(HTMLParser):
+        def __init__(self):
+            super().__init__()
+            self.title = None
+            self.body = None
+            self.in_body = False
+
+        def handle_starttag(self, tag, attrs):
+            attrs = dict(attrs)
+            if tag == "input" and attrs.get("name") == "title":
+                self.title = attrs.get("value")
+            if tag == "textarea" and attrs.get("name") == "body":
+                self.in_body = True
+
+        def handle_data(self, data):
+            if self.in_body:
+                self.body = (self.body or "") + data
+
+        def handle_endtag(self, tag):
+            if tag == "textarea":
+                self.in_body = False
+
+    parser = FormParser()
+    parser.feed(response.text)
+    assert "<img src=x onerror=alert(1)>" not in response.text
+    assert parser.title == payload
+    assert parser.body == payload
 
 
 def test_missing_csrf_token_rejects_submission(client):
